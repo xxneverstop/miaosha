@@ -47,3 +47,8 @@ Thumbs.db
 
 # ==================== Docker ====================
 docker-compose.override.yml
+
+
+__pycache__
+
+test-viewer/
