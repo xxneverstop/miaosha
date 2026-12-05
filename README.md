@@ -4,7 +4,7 @@
 
 本文依据当前 Java 源码、Mapper XML、SQL 与部署脚本整理。部分历史文档中的参数与当前实现不同，以下明确区分源码行为、部署前提和历史压测记录。
 
-后续开发、部署、测试与可靠性完善按[项目 Roadmap](docs/roadmap/roadmap.md)推进，先确定环境和资源，再逐步完成实现与验收。
+后续开发、部署、测试与可靠性完善按[项目 Roadmap v2](docs/roadmap/roadmap-v2.md)推进，先确定环境和基线，再逐步完成实现与验收。
 
 ## 导航
 
@@ -73,7 +73,7 @@ flowchart LR
 
 ```text
 发布活动：GET /item/publishpromo?id={promoId}
-  └─ MySQL 库存写入 Redis，清除售罄标记，大闸初始化为库存 × 5
+  └─ 首次发布写预热凭证、Redis 库存和大闸。重复发布沿用已有结果
 
 用户登录，取得登录 token
   ├─ GET /order/generateverifycode?token=...（启用验证码时）
@@ -81,61 +81,48 @@ flowchart LR
   │    └─ 登录 → 可选验证码校验 → 售罄检查 → 活动时间与商品/用户检查
   │       → 大闸计数减 1 → 发放用户维度 promoToken
   └─ POST /order/createorder?token=...
-       └─ RateLimiter → 登录 → 可选活动令牌校验 → 可选售罄检查
-          → 线程池提交并等待结果 → 初始化 stock_log → RocketMQ 事务消息
+       └─ 登录 → 按 requestId 查原流水
+          → 新请求限流并认领 → 令牌与售罄检查 → 队列或直调 → RocketMQ 事务消息
 ```
 
-当前 `RateLimiter.create(5)` 固定在代码中，表示**每实例每秒 5 个许可**。队列开启时使用 20 个工作线程、容量 100 的 `LinkedBlockingQueue` 和 `AbortPolicy`；拒绝时返回业务错误 `30003`。HTTP 线程调用 `Future.get()` 等待，因此接口会等待下单处理结果，成功响应的 `data` 为 `null`。
+当前 `RateLimiter.create(5)` 固定在代码中，表示**每实例每秒 5 个许可**。队列开启时使用 20 个工作线程、容量 100 的 `LinkedBlockingQueue` 和 `AbortPolicy`；拒绝时返回业务错误 `30003`。HTTP 线程调用 `Future.get()` 等待，因此接口通常等待本地订单结果，成功响应含 `requestId`、`stockLogId` 和 `orderId`。
 
 登录 token 与秒杀 `promoToken` 是两类凭证：前者保存在 Redis 中，有效期 1 小时；后者按活动、用户、商品组合保存，有效期 30 分钟。当前秒杀令牌可重复使用，重复申请会覆盖该用户原来的令牌并再次消耗大闸计数。
 
 ### Lua 库存扣减
 
-[ItemServiceImpl](src/main/java/com/imooc/miaoshaproject/service/impl/ItemServiceImpl.java) 使用 `DefaultRedisScript<Long>` 执行如下核心逻辑：
-
-```lua
-local stock = redis.call('GET', KEYS[1])
-if not stock then return -1 end
-stock = tonumber(stock)
-local amount = tonumber(ARGV[1])
-if stock < amount then return -2 end
-local newStock = stock - amount
-redis.call('SET', KEYS[1], newStock)
-if newStock == 0 then redis.call('SET', KEYS[2], 'true') end
-return newStock
-```
-
-脚本在一个原子操作中完成判库存、扣库存和归零售罄标记。返回 `-1` 表示未预热，`-2` 表示库存不足，非负值表示扣减后的剩余库存。库存不足时不会修改库存，避免 INCR 方案先扣成负数再回补的窗口。该原子性覆盖 Redis 脚本内部操作，跨 Redis、MySQL、MQ 的恢复仍依赖下述流程。
+默认 `lua + mq-async-sync=true` 使用 Lua 同时判库存、预扣和保存流水凭证。库存足够时，Redis 用同一个 `MSET` 写入库存与 `promo_stock_reservation_{stockLogId}`。同一流水的释放先核对商品、数量和预热凭证，再恢复库存并写关闭标记。关闭标记挡住迟到的预扣。库存为零时设置售罄标记。 [预留脚本](src/main/resources/redis/stock-reservation.lua)
 
 ### 事务消息与库存流水
 
 ```mermaid
 sequenceDiagram
-    participant C as 下单任务
-    participant MQ as RocketMQ
-    participant S as OrderService
+    participant P as Producer
+    participant MQ as Broker
     participant R as Redis
     participant DB as MySQL
-    participant W as MqConsumer
-    C->>DB: 初始化 stock_log，status=1
-    C->>MQ: 发送半消息，包含 stockLogId
-    MQ->>S: executeLocalTransaction
-    S->>R: Lua 扣库存
-    S->>DB: 订单、销量、stock_log=2
-    alt 本地事务成功
-        S-->>MQ: COMMIT_MESSAGE
+    participant W as Consumer
+    P->>DB: 独立提交请求认领，stock_log=1
+    P->>MQ: 发送半消息，包含 stockLogId
+    MQ-->>P: SEND_OK
+    P->>R: 预留库存并写凭证
+    P->>DB: 同一事务写订单、销量和 stock_log=2
+    alt 订单已提交
+        P->>MQ: 单向发送 COMMIT
         MQ->>W: 投递库存同步消息
-        W->>DB: 同一事务写 stock_consume_log 并条件扣减 item_stock
-        W-->>MQ: 提交后确认消费，失败时请求重试
-    else 本地事务实际回滚
-        S->>R: afterCompletion 回补库存，最多尝试 3 次
-        S-->>MQ: 业务异常分支返回 ROLLBACK_MESSAGE
+        W->>DB: 消费凭证与扣库一同提交
+    else 确认回滚
+        P->>DB: 订单事务退出后尝试把流水更新为 3
+        P->>R: 确认流水失败后按凭证释放
+        P->>MQ: 返回 ROLLBACK 或待回查
     end
+    MQ-->>P: 首次完成通知缺失时回查
+    P->>DB: 查询原流水状态
 ```
 
-Broker 回查 `stock_log` 时，`2` 返回 COMMIT，`1` 或记录不存在返回 UNKNOWN，其他状态返回 ROLLBACK。生产者捕获 `BusinessException` 时将流水更新为 `3`。消费者核对消息与已下单的 `stock_log`，再以 `stock_consume_log.stock_log_id` 主键区分首次扣库与重投。
+`stock_log.status=2` 表示订单已提交，`3` 表示明确失败，`1` 表示待确认。缺少终态证据时，Producer 向 Broker 返回 SDK 的 `UNKNOW`。接口可以用原请求号重新查询。首次 MQ `COMMIT` 缺失时，Broker 回查 `stockLogId` 后继续投递。
 
-消费记录和库存更新一起提交。重复消息的商品与数量和已提交的消费记录一致时，消费者直接确认。扣库更新 0 行或其他事务失败时回滚并请求重试。超出重试上限的消息需要从死信队列核查。 [当前实现边界](#当前实现边界)
+MySQL 库存以已提交的 `stock_consume_log` 为凭证。Consumer 和恢复任务共用同一个消费事务，重复消息根据该流水号判重。恢复任务默认关闭，启用后按主库状态关闭超时请求，并对符合条件的新流水执行库存恢复。 [恢复边界和运行证据](docs/narrative/order-mq-recovery.md)
 
 ## 快速开始
 
@@ -185,7 +172,7 @@ bash scripts/start-nginx.sh
 bash scripts/status.sh
 ```
 
-MySQL 会在新数据卷中依次导入 [基础 SQL](sql/miaosha.sql) 和 [消费记录表增量 SQL](sql/upgrade-001-stock-consume-log.sql)。基础 SQL 含 `DROP TABLE` 和演示数据，适用于允许重建的测试库。已有库升级前核对数据库、旧消费位点、延迟重试、半消息和死信，单独执行增量 SQL。旧 Redis 标记和 `stock_log.status=2` 无法证明某笔 MySQL 库存已经扣减，历史消息须先核查再决定是否重放。Dockerfile 的构建输入是根目录 `miaosha.jar`，每次修改 Java 代码后都需要重新打包并复制。
+MySQL 会在新数据卷中依次导入 [基础 SQL](sql/miaosha.sql)、[消费记录迁移](sql/upgrade-001-stock-consume-log.sql)、[请求号迁移](sql/upgrade-002-order-request-id.sql) 和 [库存恢复迁移](sql/upgrade-003-stock-recovery.sql)。基础 SQL 含 `DROP TABLE` 和演示数据，适用于允许重建的测试库。已有库升级前核对数据库、旧消费位点、延迟重试、半消息和死信，单独执行增量 SQL。旧 Redis 标记和 `stock_log.status=2` 无法证明某笔 MySQL 库存已经扣减，历史消息须先核查再决定是否重放。Dockerfile 的构建输入是根目录 `miaosha.jar`，每次修改 Java 代码后都需要重新打包并复制。
 
 | 服务 | 宿主机端口 | 容器端口 |
 | --- | --- | --- |
@@ -223,7 +210,7 @@ Compose 与分服务脚本的数据库数据卷不同，也会争用部分容器
 
 ### 4. 本机 Maven 运行
 
-先准备 MySQL、Redis、RocketMQ。在全新隔离测试库中依次执行 `sql/miaosha.sql` 和 `sql/upgrade-001-stock-consume-log.sql`。本机访问分服务脚本启动的依赖时，MySQL 使用 `127.0.0.1:13306`、Redis 使用 `127.0.0.1:16379`、NameServer 使用 `127.0.0.1:19876`，Broker 通告地址还须能从本机访问。
+先准备 MySQL、Redis、RocketMQ。全新隔离测试库依次使用 `sql/miaosha.sql` 和 `sql/upgrade-001` 至 `upgrade-003` 三份迁移。已有库按版本补齐缺少的迁移。本机访问分服务脚本启动的依赖时，MySQL 使用 `127.0.0.1:13306`、Redis 使用 `127.0.0.1:16379`、NameServer 使用 `127.0.0.1:19876`，Broker 通告地址还须能从本机访问。
 
 先检查 `.env` 中本机使用的 `SPRING_DATASOURCE_URL`、Redis 地址及 MQ 地址；`MYSQL_HOST` / `MYSQL_PORT` 用于 Compose，不能直接视为本机数据库地址。Bash 中手动导出配置后运行：
 
@@ -269,10 +256,11 @@ POST 业务接口使用 `application/x-www-form-urlencoded`，参数名保留源
 | POST | `/item/create` | `title, description, price, stock, imgUrl` |
 | GET | `/item/list` | 商品列表 |
 | GET | `/item/get` | `id`；商品详情与活动信息 |
-| GET | `/item/publishpromo` | `id` 是活动 ID；初始化 Redis 库存与大闸 |
+| GET | `/item/publishpromo` | `id` 是活动 ID。返回 `INITIALIZED`、`EXISTING` 或待核查 `REVIEW` |
 | GET / POST | `/order/generateverifycode` | `token`；返回 JPEG 验证码图片 |
 | POST | `/order/generatetoken` | `token, itemId, promoId, verifyCode`；返回秒杀令牌 |
-| POST | `/order/createorder` | `token, itemId, amount`；活动下单再传 `promoId, promoToken` |
+| POST | `/order/createorder` | `token, requestId, itemId, amount`。活动下单再传 `promoId, promoToken` |
+| GET | `/order/result` | `token, requestId`。查询登录用户的原请求结果 |
 
 ¹ `/user/get` 的映射未限制 HTTP 方法，此处以 GET 展示。当前没有活动创建 API，演示活动由 SQL 导入；新增活动需自行维护 `promo` 表。
 
@@ -280,7 +268,7 @@ POST 业务接口使用 `application/x-www-form-urlencoded`，参数名保留源
 
 1. 通过 `/user/getotp` 和 `/user/register` 创建测试账号，或使用自己已知密码的账号登录。OTP 只打印在日志，尚未接入短信服务。
 2. 确认演示活动 `promo.id=1`、商品 `item.id=6` 存在且正在进行。种子 SQL 的活动时间固定，必要时在测试库更新 `start_date` / `end_date`，并在预热缓存之前完成。
-3. 在没有在途订单和库存同步消息时发布活动。发布会用 MySQL 库存覆盖 Redis，不应在交易过程中反复调用。
+3. 在新环境首次发布活动，记录预热结果。重复发布返回 `EXISTING`。旧库存或预热数据残缺时返回 `pending/REVIEW`，先在停单窗口核对原流水和库存。
 
 ```bash
 # 以下示例使用默认 verify-code=false；把占位凭证替换为接口真实返回值
@@ -294,22 +282,28 @@ curl -X POST 'http://localhost:18091/order/generatetoken?token=<登录token>' \
   -d 'itemId=6&promoId=1&verifyCode=42'
 
 curl -X POST 'http://localhost:18091/order/createorder?token=<登录token>' \
-  -d 'itemId=6&amount=1&promoId=1&promoToken=<秒杀令牌>'
+  -d 'itemId=6&amount=1&promoId=1&promoToken=<秒杀令牌>&requestId=f0740103-371c-49ef-8cdb-b2e03e8431ff'
+
+curl 'http://localhost:18091/order/result?token=<登录token>&requestId=f0740103-371c-49ef-8cdb-b2e03e8431ff'
 ```
 
-`verifyCode` 在 Spring 参数绑定层仍是必填项，关闭验证码时也应传入。启用验证码后，先获取图片并填写实际字符；当前 `getitem.html` 的下单按钮采用跳过验证码的演示流程，需同时切回页面中保留的验证码交互。活动下单数量范围为 1～99。
+`verifyCode` 在 Spring 参数绑定层仍是必填项，关闭验证码时也应传入。启用验证码后，先获取图片并填写实际字符；当前 `getitem.html` 的下单按钮采用跳过验证码的演示流程。启用验证码时要同时打开页面的填码交互。活动下单数量范围为 1～99。客户端为每次新购买生成 UUID。请求超时后沿用原请求号和原购买参数。
 
 ### 响应格式
 
 ```json
-{"status":"success","data":null}
+{"status":"success","data":{"requestId":"f0740103-371c-49ef-8cdb-b2e03e8431ff","stockLogId":"43e7a6d299d943d28bac931c58b86f4a","orderId":"2026120500004800"}}
+```
+
+```json
+{"status":"pending","data":{"requestId":"f0740103-371c-49ef-8cdb-b2e03e8431ff","found":false}}
 ```
 
 ```json
 {"status":"fail","data":{"errCode":30003,"errMsg":"活动太火爆，请稍后再试"}}
 ```
 
-业务异常通常仍以 HTTP 200 返回，调用方和压测工具应检查 JSON 的 `status`，并按 `data.errCode` 区分库存不足 `30001`、限流 `30003`、未登录 `20003`、参数错误 `10001` 等。验证码接口直接返回图片，不使用此 JSON 包装。
+业务异常通常以 HTTP 200 返回，调用方须检查 JSON 的 `status`。`found=false` 表示暂未查到原请求，可用同一个 UUID 和原参数重试。若 `pending` 带库存流水号，原请求已认领，后续用 `/order/result` 查询。同一用户以原 UUID 提交不同商品、数量或活动会报参数冲突。
 
 ## 配置开关
 
@@ -324,6 +318,8 @@ curl -X POST 'http://localhost:18091/order/createorder?token=<登录token>' \
 | `miaosha.queue-discharge` | `true` | 开启线程池排队；关闭后在请求线程中直接执行 |
 | `miaosha.mq-async-sync` | `true` | 开启由消费者同步 DB 库存；关闭则在订单事务中同步扣 DB 库存 |
 | `miaosha.verify-code` | `false` | 控制发令牌时验证码校验；Java 注入默认值为 `true` |
+| `miaosha.stock-recovery.enabled` | `false` | 启用到期关单和库存恢复。核实 Redis 基线后开启 |
+| `miaosha.stock-recovery.close-after-seconds` / `sync-after-seconds` | 各 `120` | 请求关单时限和 MySQL 补扣等待时间 |
 
 **库存开关并非任意组合都可用。** 默认 `lua + mq-async-sync=true` 执行一次 Redis 扣减、一次消费者 DB 扣减；`lua + false` 执行 Redis 扣减、订单事务内 DB 扣减。当前 `mysql` 模式本身已经扣过数据库库存，后续同步或异步分支还会再尝试扣一次，不能直接把它当作正确的 MySQL 基线。切换实验模式前需梳理重复扣减和补偿分支。
 
@@ -337,7 +333,7 @@ curl -X POST 'http://localhost:18091/order/createorder?token=<登录token>' \
 | `item` / `item_stock` | 商品、销量与库存；`item_stock.item_id` 有唯一索引 |
 | `promo` | 商品活动、起止时间与活动价格 |
 | `order_info` | 用户、商品、活动、购买数量与成交金额 |
-| `stock_log` | UUID 库存流水；1 初始、2 下单成功、3 失败标记 |
+| `stock_log` | 1 待确认、2 下单成功、3 已失败。按用户与请求号唯一认领，成功流水关联订单号 |
 | `stock_consume_log` | 已提交的异步库存扣减凭证，`stock_log_id` 为主键，记录商品、数量和时间 |
 | `sequence_info` | 订单号序列，查询使用 `SELECT ... FOR UPDATE` |
 
@@ -350,7 +346,10 @@ curl -X POST 'http://localhost:18091/order/createorder?token=<登录token>' \
 | `promo_token_{promoId}_userid_{uid}_itemid_{iid}` | 秒杀令牌，30 分钟 |
 | `promo_door_count_{promoId}` | 令牌大闸，发布时库存 × 5，无显式 TTL |
 | `promo_item_stock_{iid}` | Redis 可售库存，无显式 TTL |
-| `promo_item_stock_invalid_{iid}` | 售罄标记，回补或发布时清除，无显式 TTL |
+| `promo_item_stock_invalid_{iid}` | 售罄标记，由 Lua 按可售库存维护 |
+| `promo_item_stock_baseline_{iid}` | 预热凭证，保存拥有该库存的活动 ID |
+| `promo_stock_reservation_{stockLogId}` | 保留该流水的预留或关闭凭证，包含商品与数量 |
+| `promo_item_stock_review_{iid}` | 库存数据异常时记录原因，并暂停该商品的自动库存调整 |
 | `item_{iid}` | 商品详情，30 分钟；Caffeine 同名 Key 为 300 秒 |
 | `item_validate_{iid}` | 下单商品校验缓存，10 分钟 |
 | `user_calidate_{uid}` | 当前源码实际读写的用户校验 Key；TTL 存在拼写错误，见下文 |
@@ -393,16 +392,16 @@ Redis 初始库存 - Redis 剩余库存
 | 项目 | 当前行为与限制 |
 | --- | --- |
 | 消费幂等 | 异步消费者以 `stock_log_id` 判重，与 MySQL 库存扣减同事务。已提交的消费记录需保留到允许重放的窗口之后 |
-| DB 库存同步 | 异步消费者检查更新行数并对失败请求重试。同步分支仍有行数检查和库存模式组合的边界；积压和死信仍需核查 |
-| 事务回滚 | `createOrder` 声明 `rollbackFor = Exception.class`，覆盖受检业务异常。Redis 补偿回调在本地事务明确回滚时执行 |
-| Redis 补偿 | `increaseStock` 的 INCR 与删除售罄标记分开执行；重试缺少补偿幂等记录，进程崩溃或重试也有恢复窗口。补偿失败只记录日志，尚无自动对账任务 |
-| 一人一单与请求幂等 | 尚未实现；秒杀令牌不会在下单后消费，允许同一用户重复下单；大闸限制令牌发放次数，不能限制令牌被使用的总次数 |
+| DB 库存同步 | Consumer 提交后确认。恢复任务复用消费事务补扣符合条件的超时流水。历史积压和死信逐笔核查 |
+| 事务回滚 | `createOrder` 声明 `rollbackFor = Exception.class`，覆盖受检业务异常。Producer 在订单事务退出后根据证据落失败状态 |
+| Redis 补偿 | 默认异步 Lua 路径使用预留和关闭凭证。旧扣减路径的差额需要核查。启用定时恢复前确认持久化、`noeviction` 和库存基线 |
+| 请求幂等 | 同一用户同一 `requestId` 只认领一次。新请求号可购买新一单。一次性资格令牌和一人一单按路线图另行处理 |
 | 缓存一致性 | 没有主动失效和跨实例本地缓存广播；库存、销量、活动状态可能在 TTL 内陈旧。用户缓存读写 `user_calidate_`，过期设置却使用 `user_validate_`，实际 Key 未被设置 TTL |
-| 订单号事务 | `generateOrderNo` 是私有方法并在同类内部调用，不能把其 `REQUIRES_NEW` 注解视作已生效的独立事务 |
+| 订单号事务 | 序列更新在订单事务中持有 `FOR UPDATE` 行锁，订单回滚时序列调整随之回滚 |
 | 登录与管理入口 | 密码使用 MD5 + Base64；发布活动、创建商品等接口尚无管理员鉴权；OTP 仅日志模拟。适合隔离的学习与演示环境 |
-| 构建与部署 | JDK 8 代码使用 `sun.misc.BASE64Encoder`；Compose 仅包含 App / MySQL，运行仍依赖可达的 Redis / MQ；尚未提供端到端自动化验证 |
+| 构建与部署 | JDK 8 代码使用 `sun.misc.BASE64Encoder`；Compose 仅包含 App / MySQL，运行仍依赖可达的 Redis / MQ。本地端到端验证见构建记录 |
 
-[一人一单方案](docs/backup/一人一单-方案设计.md)和[项目完善方案](docs/my-docs/Miaosha_高并发后端_简历项目完善方案.md)中的扩展设计应与已实现代码区分阅读。本轮结构整理只统一配置、脚本与文档入口，没有实现这些业务改造。
+[一人一单方案](docs/backup/一人一单-方案设计.md)和[项目完善方案](docs/my-docs/Miaosha_高并发后端_简历项目完善方案.md)中的扩展设计应与已实现代码区分阅读。交易恢复的验证步骤和证据见[构建记录](docs/build-logs/2026-12-05-01-order-mq-recovery.md)。
 
 ## 代码导航与文档
 

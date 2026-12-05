@@ -2,10 +2,8 @@ package com.imooc.miaoshaproject.service.impl;
 
 import com.imooc.miaoshaproject.dao.ItemDOMapper;
 import com.imooc.miaoshaproject.dao.ItemStockDOMapper;
-import com.imooc.miaoshaproject.dao.StockLogDOMapper;
 import com.imooc.miaoshaproject.dataobject.ItemDO;
 import com.imooc.miaoshaproject.dataobject.ItemStockDO;
-import com.imooc.miaoshaproject.dataobject.StockLogDO;
 import com.imooc.miaoshaproject.error.BusinessException;
 import com.imooc.miaoshaproject.error.EmBusinessError;
 import com.imooc.miaoshaproject.mq.MqProducer;
@@ -27,13 +25,10 @@ import javax.annotation.PostConstruct;
 import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
-/**
- * Created by hzllb on 2018/11/18.
- */
+/** Loads items and applies the configured stock mutation for an order. */
 @Service
 public class ItemServiceImpl implements ItemService {
     @Autowired
@@ -53,9 +48,6 @@ public class ItemServiceImpl implements ItemService {
 
     @Autowired
     private RedisTemplate redisTemplate;
-
-    @Autowired
-    private StockLogDOMapper stockLogDOMapper;
 
     @Value("${miaosha.stock-mode:lua}")
     private String stockMode;
@@ -171,21 +163,6 @@ public class ItemServiceImpl implements ItemService {
         return itemModel;
     }
 
-    // 初始化对应的库存流水
-    @Override
-    @Transactional
-    public String initStockLog(Integer itemId, Integer amount) {
-        StockLogDO stockLogDO = new StockLogDO();
-        stockLogDO.setItemId(itemId);
-        stockLogDO.setAmount(amount);
-        stockLogDO.setStockLogId(UUID.randomUUID().toString().replace("-", ""));
-        stockLogDO.setStatus(1);   // 1 = 初始状态
-
-        stockLogDOMapper.insertSelective(stockLogDO);
-
-        return stockLogDO.getStockLogId();
-    }
-
     //Redis 回补
     @Override
     public boolean increaseStock(Integer itemId, Integer amount) throws BusinessException {
@@ -258,7 +235,9 @@ public class ItemServiceImpl implements ItemService {
     @Override
     @Transactional
     public void increaseSales(Integer itemId, Integer amount) throws BusinessException {
-        itemDOMapper.increaseSales(itemId,amount);
+        if (itemDOMapper.increaseSales(itemId, amount) != 1) {
+            throw new IllegalStateException("Sales update failed");
+        }
     }
 
     private ItemModel convertModelFromDataObject(ItemDO itemDO,ItemStockDO itemStockDO){

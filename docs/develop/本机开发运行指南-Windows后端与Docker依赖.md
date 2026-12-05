@@ -29,7 +29,7 @@ flowchart LR
     M --> A
 ```
 
-日常改 Java，只需要在 IDEA 中重启后端；修改 HTML，刷新页面即可。数据库和消息队列可以继续运行。完整容器方案需要额外打包 JAR、构建镜像和重建应用容器，更适合部署演示。项目 [Roadmap](../roadmap/roadmap.md#32-推荐的默认布局) 也采用这一日常开发布局。
+日常改 Java，只需要在 IDEA 中重启后端；修改 HTML，刷新页面即可。数据库和消息队列可以继续运行。完整容器方案需要额外打包 JAR、构建镜像和重建应用容器，更适合部署演示。项目 [Roadmap v2](../roadmap/roadmap-v2.md) 的 S0 也把日常开发和容器部署分开安排。
 
 ### 1.2 Ubuntu 是否必须安装
 
@@ -190,16 +190,18 @@ exit;
 
 应能看到商品 `6`、`7`，以及活动 `1`。`sql/miaosha.sql` **包含 DROP TABLE，只用于可重建的测试库**。自动导入仅在 MySQL 数据目录首次初始化时发生；已有命名卷不会重新导入，修改密码变量也不会自动修改已有库的密码。
 
-项目的 `sql/` 目录被挂载到 MySQL 容器的 `/docker-entrypoint-initdb.d/`。MySQL 首次初始化空数据目录时，先运行 `miaosha.sql` 建基础表，再运行 `upgrade-001-stock-consume-log.sql` 增加消费记录表。已有数据目录要手动执行增量 SQL。
+项目的 `sql/` 目录被挂载到 MySQL 容器的 `/docker-entrypoint-initdb.d/`。MySQL 首次初始化空数据目录时，先运行 `miaosha.sql` 建基础表，再按顺序执行 `upgrade-001` 至 `upgrade-003`。已有数据目录手动应用缺少的版本。
 
 如果按本节启动了本机测试容器 `miaosha-mysql`，用 PowerShell 执行 `docker exec -it miaosha-mysql mysql -uroot -p miaosha`。输入本机测试库的密码后，在 `mysql>` 提示符中先执行 `SELECT DATABASE();`，确认结果是本次要升级的测试库，再执行下列命令。
 
 ```sql
 SOURCE /docker-entrypoint-initdb.d/upgrade-001-stock-consume-log.sql
+SOURCE /docker-entrypoint-initdb.d/upgrade-002-order-request-id.sql
+SOURCE /docker-entrypoint-initdb.d/upgrade-003-stock-recovery.sql
 SHOW CREATE TABLE stock_consume_log;
 ```
 
-`SOURCE` 由 MySQL 命令行客户端读取文件。客户端在容器内运行时用上面的容器路径，从 Windows 直接运行 `mysql.exe` 时用项目里的 SQL 文件路径，例如 `SOURCE D:/workspace/dianshangmiaosha/sql/upgrade-001-stock-consume-log.sql`。看到 `ENGINE=InnoDB` 和 `PRIMARY KEY (stock_log_id)` 表示建表符合预期。已有测试库只运行增量文件。 [MySQL SOURCE 文档](https://dev.mysql.com/doc/refman/8.4/en/mysql-commands.html)
+`SOURCE` 由 MySQL 命令行客户端读取文件。客户端在容器内运行时用上面的容器路径，从 Windows 直接运行 `mysql.exe` 时用项目里的 SQL 文件路径，例如 `SOURCE D:/workspace/dianshangmiaosha/sql/upgrade-001-stock-consume-log.sql`。看到 `ENGINE=InnoDB` 和 `PRIMARY KEY (stock_log_id)` 表示建表符合预期。使用 `SHOW CREATE TABLE stock_log;` 核对请求号唯一键、恢复资格和时间字段。`upgrade-002` 和 `upgrade-003` 各应用一次。 [MySQL SOURCE 文档](https://dev.mysql.com/doc/refman/8.4/en/mysql-commands.html)
 
 `miaosha_stock_consume_it` 是给 JUnit 用例单独建的本机 MySQL 5.7 库。`MIAOSHA_STOCK_IT_JDBC_URL`、`MIAOSHA_STOCK_IT_USERNAME`、`MIAOSHA_STOCK_IT_PASSWORD` 只供测试进程使用。测试会核对目标库，写入和清理自己建立的 `item_stock`、`stock_log` 和 `stock_consume_log` 记录。可以按构建记录从空库搭建、运行并核对七个结果。 [人工验收步骤](../build-logs/2026-11-22-01-mq-stock-consume-idempotency.md#7-人工测试与验收)
 
@@ -419,13 +421,13 @@ var g_host = "localhost:18091";
 Invoke-RestMethod 'http://localhost:18091/item/publishpromo?id=1' | ConvertTo-Json -Depth 5
 ```
 
-这里 `id=1` 是**活动 ID**。该操作将 MySQL 库存写入 Redis，并初始化大闸；交易过程中反复调用会覆盖 Redis 库存，因此首次下单前做一次即可。
+这里 `id=1` 是**活动 ID**。首次发布返回 `INITIALIZED`。重复发布返回 `EXISTING`，保留当前库存、大闸和售罄标记。`pending/REVIEW` 时先停单，核对原库存和未收敛的订单。旧版本的 Redis 库存没有预热凭证，升级操作见[方案和恢复条件](../narrative/order-mq-recovery.md)。
 
 ### 7.3 下单并确认结果
 
 1. 在商品列表进入商品 `6`。当前页面固定每次购买 `1` 件，先点击一次下单。
 2. 保持默认 `stock-mode=lua`、`mq-async-sync=true`、`verify-code=false`。现有页面已按关闭图形验证码的演示流程发送参数。
-3. 观察页面结果和后端日志。当前每实例限流固定为 5 QPS，快速重复点击可能返回 `30003`，先验证单次业务流程。
+3. 观察页面结果和后端日志。页面在首次提交前保存请求号。遇到超时或待确认时刷新页面，查询原请求。命令行客户端用同一个 `requestId` 调 `/order/result`。每实例新请求限流固定为 5 QPS。
 4. 等待 MQ 消费后，再对比本轮 Redis 库存、MySQL 库存、销量和成功订单购买数量的增量。种子数据已经包含历史订单，不用全表订单数充当本轮新增数。
 
 查询 Redis 库存：
@@ -439,6 +441,7 @@ docker exec -it miaosha-redis redis-cli --askpass -n 10
 ```text
 GET promo_item_stock_6
 GET promo_door_count_1
+GET promo_item_stock_baseline_6
 exit
 ```
 
@@ -451,7 +454,7 @@ SELECT COUNT(*) AS order_count, COALESCE(SUM(amount), 0) AS ordered_amount
 FROM order_info WHERE item_id = 6 AND promo_id = 1;
 ```
 
-服务成功启动和单次下单成功只覆盖正常路径。验证异步 MySQL 扣库时，从本轮 `stock_log` 取库存流水号，再核对 `stock_consume_log` 中的一条消费记录及 `item_stock` 的库存变化。补偿和重复下单等业务边界见 [根 README](../../README.md#当前实现边界)。
+服务成功启动和单次下单成功只覆盖正常路径。验证异步 MySQL 扣库时，从本轮 `stock_log` 取库存流水号，再核对 `stock_consume_log` 中的一条消费记录及 `item_stock` 的库存变化。定时恢复默认关闭。确认所有下单实例完成升级并核对 Redis 库存后，再启用任务。故障注入和结果核对见[构建记录](../build-logs/2026-12-05-01-order-mq-recovery.md)。
 
 ## 8. 以后每天怎么运行
 
@@ -544,7 +547,7 @@ docker logs --tail 100 miaosha-rocketmq-broker
 仓库依据：
 
 - [项目 README](../../README.md)：本机 Maven 入口、接口、当前实现边界。
-- [项目 Roadmap](../roadmap/roadmap.md)：本机开发与云端部署分开。
+- [项目 Roadmap v2](../roadmap/roadmap-v2.md)：阶段划分与验收标准。
 - [基础 application.yml](../../src/main/resources/application.yml)：连接环境变量、端口、Redis DB 10 和功能开关。
 - [MySQL 启动脚本](../../scripts/start-mysql.sh)、[Redis 启动脚本](../../scripts/start-redis.sh)、[RocketMQ 启动脚本](../../scripts/start-rocketmq.sh)：镜像、网络、容器名和基础参数来源。
 - [MqProducer](../../src/main/java/com/imooc/miaoshaproject/mq/MqProducer.java)：两个 Producer 未关闭 VIP 通道。

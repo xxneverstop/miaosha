@@ -6,6 +6,7 @@ import com.imooc.miaoshaproject.response.CommonReturnType;
 import com.imooc.miaoshaproject.service.CacheService;
 import com.imooc.miaoshaproject.service.ItemService;
 import com.imooc.miaoshaproject.service.PromoService;
+import com.imooc.miaoshaproject.service.impl.StockReservation.Warmup;
 import com.imooc.miaoshaproject.service.model.ItemModel;
 import org.joda.time.format.DateTimeFormat;
 import org.springframework.beans.BeanUtils;
@@ -16,14 +17,13 @@ import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
 import javax.servlet.http.HttpServletRequest;
 
+import java.util.Collections;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
-/**
- * Created by hzllb on 2018/11/18.
- */
+/** Exposes item catalogue and the guarded promo warmup endpoint. */
 @Controller("/item")
 @RequestMapping("/item")
 @CrossOrigin(origins = {"*"},allowCredentials = "true")
@@ -48,9 +48,10 @@ public class ItemController extends BaseController {
 
     @RequestMapping(value = "/publishpromo", method = {RequestMethod.GET})
     @ResponseBody
-    public CommonReturnType publishpromo(@RequestParam(name = "id") Integer id) {
-        promoService.publishPromo(id);
-        return CommonReturnType.create(null);
+    public CommonReturnType publishpromo(@RequestParam(name = "id") Integer id) throws BusinessException {
+        Warmup warmup = promoService.publishPromo(id);
+        return CommonReturnType.create(Collections.singletonMap("warmup", warmup.name()),
+                warmup == Warmup.REVIEW ? "pending" : "success");
     }
 
     //创建商品的controller

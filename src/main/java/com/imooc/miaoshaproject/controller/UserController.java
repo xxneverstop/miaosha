@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.*;
 import sun.misc.BASE64Encoder;
 
 import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
 import java.io.UnsupportedEncodingException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -22,12 +23,10 @@ import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
-/**
- * Created by hzllb on 2018/11/11.
- */
+/** Authenticates browser sessions and exposes the signed-in user ID for local order recovery. */
 @Controller("user")
 @RequestMapping("/user")
-@CrossOrigin(allowCredentials="true", allowedHeaders = "*")
+@CrossOrigin(allowCredentials="true", allowedHeaders = "*", exposedHeaders = "X-Order-User-Id")
 public class UserController  extends BaseController{
 
     @Autowired
@@ -136,7 +135,8 @@ public class UserController  extends BaseController{
     @RequestMapping(value = "/login",method = {RequestMethod.POST},consumes={CONTENT_TYPE_FORMED})
     @ResponseBody
     public CommonReturnType login(@RequestParam(name="telphone")String telphone,
-                                  @RequestParam(name="password")String password) throws BusinessException, UnsupportedEncodingException, NoSuchAlgorithmException {
+                                  @RequestParam(name="password")String password, HttpServletResponse response)
+            throws BusinessException, UnsupportedEncodingException, NoSuchAlgorithmException {
 
         //入参校验
         if(org.apache.commons.lang3.StringUtils.isEmpty(telphone)||
@@ -158,6 +158,7 @@ public class UserController  extends BaseController{
         //this.httpServletRequest.getSession().setAttribute("IS_LOGIN",true);
         //this.httpServletRequest.getSession().setAttribute("LOGIN_USER",userModel);
 
+        response.setHeader("X-Order-User-Id", userModel.getId().toString());
         return CommonReturnType.create(uuidToken);
     }
 

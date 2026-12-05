@@ -1,7 +1,12 @@
 package com.imooc.miaoshaproject.service.impl;
 
+import com.imooc.miaoshaproject.dao.ItemStockDOMapper;
 import com.imooc.miaoshaproject.dao.PromoDOMapper;
+import com.imooc.miaoshaproject.dataobject.ItemStockDO;
 import com.imooc.miaoshaproject.dataobject.PromoDO;
+import com.imooc.miaoshaproject.error.BusinessException;
+import com.imooc.miaoshaproject.error.EmBusinessError;
+import com.imooc.miaoshaproject.service.impl.StockReservation.Warmup;
 import com.imooc.miaoshaproject.service.ItemService;
 import com.imooc.miaoshaproject.service.PromoService;
 import com.imooc.miaoshaproject.service.UserService;
@@ -18,14 +23,18 @@ import java.math.BigDecimal;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
-/**
- * Created by hzllb on 2018/11/18.
- */
+/** Validates promo eligibility and delegates atomic warmup and admission to Redis. */
 @Service
 public class PromoServiceImpl implements PromoService {
 
     @Autowired
     private PromoDOMapper promoDOMapper;
+
+    @Autowired
+    private ItemStockDOMapper itemStockMapper;
+
+    @Autowired
+    private StockReservation reservations;
 
     @Autowired
     private ItemService itemService;
@@ -47,7 +56,7 @@ public class PromoServiceImpl implements PromoService {
         // 第2步：校验活动是否存在
         PromoDO promoDO = promoDOMapper.selectByPrimaryKey(promoId);
         PromoModel promoModel = convertFromDataObject(promoDO);
-        if (promoModel == null) {
+        if (promoModel == null || !itemId.equals(promoModel.getItemId())) {
             return null;
         }
 
@@ -74,13 +83,11 @@ public class PromoServiceImpl implements PromoService {
             return null;
         }
 
-        // 第5步：秒杀大闸计数 -1（详见"秒杀大闸"章节）
-        long result = redisTemplate.opsForValue().increment("promo_door_count_" + promoId, -1);
-        if (result < 0) {
+        if (!reservations.takeTokenSlot(itemId, promoId)) {
             return null;
         }
 
-        // 第6步：生成 token 并存入 Redis（5分钟有效期）
+        // 第6步：生成 token 并存入 Redis（30 分钟有效期）
         String token = UUID.randomUUID().toString().replace("-", "");
         redisTemplate.opsForValue().set(
                 "promo_token_" + promoId + "_userid_" + userId + "_itemid_" + itemId, token);
@@ -113,22 +120,16 @@ public class PromoServiceImpl implements PromoService {
     }
 
     @Override
-    public void publishPromo(Integer promoId) {
-        PromoDO promoDO = promoDOMapper.selectByPrimaryKey(promoId);
-        if(promoDO.getItemId() == null || promoDO.getItemId().intValue() == 0){
-            return;
+    public Warmup publishPromo(Integer promoId) throws BusinessException {
+        PromoDO promo = promoDOMapper.selectByPrimaryKey(promoId);
+        if (promo == null || promo.getItemId() == null || promo.getItemId() <= 0) {
+            throw new BusinessException(EmBusinessError.PARAMETER_VALIDATION_ERROR, "活动不存在或未绑定商品");
         }
-
-        ItemModel itemModel = itemService.getItemById(promoDO.getItemId());
-
-        // 库存预热到redis缓存
-        redisTemplate.opsForValue().set("promo_item_stock_" + itemModel.getId(), itemModel.getStock());
-
-        // 清除上一轮的售罄标记
-        redisTemplate.delete("promo_item_stock_invalid_" + itemModel.getId());
-
-        // 初始化秒杀大闸
-        redisTemplate.opsForValue().set("promo_door_count_" + promoId, itemModel.getStock().intValue() * 5);
+        ItemStockDO stock = itemStockMapper.selectByItemId(promo.getItemId());
+        if (stock == null || stock.getStock() == null) {
+            return Warmup.REVIEW;
+        }
+        return reservations.publish(promo.getItemId(), promoId, stock.getStock());
     }
 
     private PromoModel convertFromDataObject(PromoDO promoDO){

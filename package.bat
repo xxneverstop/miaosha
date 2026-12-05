@@ -40,7 +40,7 @@ if errorlevel 1 (
     echo [FAIL] Maven build failed.
     exit /b 1
 )
-for %%F in ("%JAR%" "Dockerfile" "docker-compose.yml" ".dockerignore" ".env" "application.yml" "sql\miaosha.sql" "sql\upgrade-001-stock-consume-log.sql") do (
+for %%F in ("%JAR%" "Dockerfile" "docker-compose.yml" ".dockerignore" ".env" "application.yml" "sql\miaosha.sql" "sql\upgrade-001-stock-consume-log.sql" "sql\upgrade-002-order-request-id.sql" "sql\upgrade-003-stock-recovery.sql") do (
     if not exist "%%~F" (
         echo [FAIL] Missing deploy input: %%~F
         exit /b 1
@@ -63,7 +63,7 @@ for %%F in ("Dockerfile" "docker-compose.yml" ".dockerignore" ".env" "applicatio
     call :copyFile "%%~F" "%MIAOSHA_PACKAGE_DEPLOY%\%%~F"
     if errorlevel 1 exit /b 1
 )
-for %%F in ("miaosha.sql" "upgrade-001-stock-consume-log.sql") do (
+for %%F in ("miaosha.sql" "upgrade-001-stock-consume-log.sql" "upgrade-002-order-request-id.sql" "upgrade-003-stock-recovery.sql") do (
     call :copyFile "sql\%%~F" "%MIAOSHA_PACKAGE_DEPLOY%\sql\%%~F"
     if errorlevel 1 exit /b 1
 )
