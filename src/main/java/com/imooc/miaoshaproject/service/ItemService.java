@@ -5,8 +5,14 @@ import com.imooc.miaoshaproject.service.model.ItemModel;
 
 import java.util.List;
 
-/** Item operations and stock mutations used by local ordering and promo entry points. */
+/**
+ * Created by hzllb on 2018/11/18.
+ */
 public interface ItemService {
+    // 初始化库存流水
+    String initStockLog(Integer itemId, Integer amount);
+
+
     // 库存回补（Redis 扣减失败时，把扣掉的加回去）
     boolean increaseStock(Integer itemId, Integer amount) throws BusinessException;
 

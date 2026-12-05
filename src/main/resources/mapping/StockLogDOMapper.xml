@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<!-- The conditional transitions arbitrate the local order result. -->
 <mapper namespace="com.imooc.miaoshaproject.dao.StockLogDOMapper">
   <resultMap id="BaseResultMap" type="com.imooc.miaoshaproject.dataobject.StockLogDO">
     <!--
@@ -12,15 +11,6 @@
     <result column="item_id" jdbcType="INTEGER" property="itemId" />
     <result column="amount" jdbcType="INTEGER" property="amount" />
     <result column="status" jdbcType="INTEGER" property="status" />
-  </resultMap>
-  <resultMap id="RequestResultMap" type="com.imooc.miaoshaproject.dataobject.StockLogDO" extends="BaseResultMap">
-    <result column="user_id" property="userId" />
-    <result column="request_id" property="requestId" />
-    <result column="promo_id" property="promoId" />
-    <result column="order_id" property="orderId" />
-    <result column="created_at" property="createdAt" />
-    <result column="committed_at" property="committedAt" />
-    <result column="recovery_eligible" property="recoveryEligible" />
   </resultMap>
   <sql id="Base_Column_List">
     <!--
@@ -129,62 +119,4 @@
       status = #{status,jdbcType=INTEGER}
     where stock_log_id = #{stockLogId,jdbcType=VARCHAR}
   </update>
-  <insert id="claimRequest">
-    insert into stock_log (stock_log_id, item_id, amount, status, user_id, request_id, promo_id, created_at, recovery_eligible)
-    values (#{stockLogId}, #{itemId}, #{amount}, 1, #{userId}, #{requestId}, #{promoId,jdbcType=INTEGER}, NOW(3), #{recoveryEligible})
-  </insert>
-  <select id="selectByRequest" resultMap="RequestResultMap">
-    select <include refid="Base_Column_List" />, <include refid="Recovery_Column_List" />
-    from stock_log where user_id = #{userId} and request_id = #{requestId}
-  </select>
-  <update id="commitPending">
-    update stock_log set status = 2, order_id = #{orderId},
-      committed_at = if(recovery_eligible = 1, NOW(3), NULL)
-    where stock_log_id = #{stockLogId} and status = 1
-  </update>
-  <update id="closePending">
-    update stock_log set status = 3 where stock_log_id = #{stockLogId} and status = 1
-  </update>
-  <sql id="Recovery_Column_List">
-    user_id, request_id, promo_id, order_id, created_at, committed_at, recovery_eligible
-  </sql>
-  <select id="databaseTime" resultType="java.sql.Timestamp">select NOW(3)</select>
-  <select id="cutoff" resultType="java.sql.Timestamp">
-    select TIMESTAMPADD(SECOND, -#{waitSeconds}, #{now})
-  </select>
-  <select id="expiring" resultMap="RequestResultMap">
-    select <include refid="Base_Column_List" />, <include refid="Recovery_Column_List" />
-    from stock_log where status = 1 and created_at &lt;= #{upper}
-      and user_id is not null and request_id is not null
-    <if test="after != null">
-      and (created_at &gt; #{after} or (created_at = #{after} and stock_log_id &gt; #{afterId}))
-    </if>
-    order by created_at, stock_log_id limit #{batchSize}
-  </select>
-  <update id="closeExpired">
-    update stock_log set status = 3
-    where stock_log_id = #{id} and status = 1 and created_at &lt;= #{cutoff}
-      and user_id is not null and request_id is not null
-  </update>
-  <select id="unreleased" resultMap="RequestResultMap">
-    select <include refid="Base_Column_List" />, <include refid="Recovery_Column_List" />
-    from stock_log where status = 3 and recovery_eligible = 1 and released_at is null and created_at &lt;= #{upper}
-    <if test="after != null">
-      and (created_at &gt; #{after} or (created_at = #{after} and stock_log_id &gt; #{afterId}))
-    </if>
-    order by created_at, stock_log_id limit #{batchSize}
-  </select>
-  <update id="markReleased">
-    update stock_log set released_at = NOW(3)
-    where stock_log_id = #{stockLogId} and status = 3 and recovery_eligible = 1 and released_at is null
-  </update>
-  <select id="unsynced" resultMap="RequestResultMap">
-    select s.stock_log_id, s.item_id, s.amount, s.status, <include refid="Recovery_Column_List" />
-    from stock_log s where s.status = 2 and s.recovery_eligible = 1 and s.committed_at &lt;= #{upper}
-      and not exists (select 1 from stock_consume_log c where c.stock_log_id = s.stock_log_id)
-    <if test="after != null">
-      and (s.committed_at &gt; #{after} or (s.committed_at = #{after} and s.stock_log_id &gt; #{afterId}))
-    </if>
-    order by s.committed_at, s.stock_log_id limit #{batchSize}
-  </select>
 </mapper>

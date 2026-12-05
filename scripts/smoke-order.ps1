@@ -35,8 +35,7 @@ function Read-TestRedis([string[]]$Command) {
     return ($result -join "`n").Trim()
 }
 
-function Invoke-TestApi([string]$Path, [hashtable]$Form, [switch]$OrderResponse) {
-    $route = ($Path -split "\?", 2)[0]
+function Invoke-TestApi([string]$Path, [hashtable]$Form) {
     $request = @{
         Uri = "$baseUrl$Path"
         WebSession = $session
@@ -52,9 +51,8 @@ function Invoke-TestApi([string]$Path, [hashtable]$Form, [switch]$OrderResponse)
     try {
         $response = Invoke-RestMethod @request
     } catch {
-        throw "请求 $route 未返回有效结果。"
+        throw "请求 $Path 失败。$($_.Exception.Message)"
     }
-    if ($OrderResponse) { return $response }
     if ($response.status -cne 'success') {
         throw "$Path 业务失败 [$($response.data.errCode)] $($response.data.errMsg)"
     }
@@ -144,42 +142,19 @@ try {
         token = $loginToken; itemId = 6; promoId = 1; verifyCode = ''
     })
     if (-not $promoToken) { throw '接口返回成功，但未发放秒杀令牌。' }
-    $requestId = [guid]::NewGuid().ToString()
-    $form = @{token = $loginToken; itemId = 6; promoId = 1; promoToken = $promoToken; amount = 1; requestId = $requestId}
-    $resultPath = "/order/result?requestId=$requestId&token=$loginToken"
-    try {
-        $placed = Invoke-TestApi '/order/createorder' $form -OrderResponse
-    } catch {
-        # On a lost reply, look up the original attempt. Do not place a new order.
-        $placed = @{status = 'pending'}
-    }
-    $deadline = [DateTime]::UtcNow.AddSeconds(20)
-    while ($placed.status -eq 'pending' -and [DateTime]::UtcNow -lt $deadline) {
-        Start-Sleep -Milliseconds 500
-        $placed = Invoke-TestApi $resultPath -OrderResponse
-    }
-    if ($placed.status -ne 'success') {
-        throw "下单状态 $($placed.status)，请按原请求号 $requestId 查询。$($placed.data.errMsg)"
+    $null = Invoke-TestApi '/order/createorder' @{
+        token = $loginToken; itemId = 6; promoId = 1; promoToken = $promoToken; amount = 1
     }
 
-    Write-Host '[5/6] 核对原请求重试、订单和库存流水，等待 RocketMQ 同步' -ForegroundColor Cyan
-    $orderId = [string]$placed.data.orderId
-    $stockLogId = [string]$placed.data.stockLogId
-    $queried = Invoke-TestApi $resultPath
-    $repeated = Invoke-TestApi '/order/createorder' $form
-    foreach ($confirmed in @($placed.data, $queried, $repeated)) {
-        if ($confirmed.requestId -ne $requestId -or $confirmed.orderId -ne $orderId -or $confirmed.stockLogId -ne $stockLogId) {
-            throw '下单、查单和同请求重试没有返回同一笔订单。'
-        }
-    }
-    if ($orderId -notmatch '^[0-9]{16,32}$' -or $stockLogId -notmatch '^[a-f0-9]{32}$') {
-        throw '下单结果缺少有效订单号或库存流水号。'
-    }
-    Write-Host "      requestId=$requestId  orderId=$orderId  stockLogId=$stockLogId"
+    Write-Host '[5/6] 核对订单事务和库存流水，等待 RocketMQ 同步' -ForegroundColor Cyan
+    $orderLog = Wait-AppLog "Order committed, userId=$userId, orderId=([0-9]+), stockLogId=([a-f0-9]{32})" '下单接口返回成功，但未找到本轮订单和库存流水的关联日志。'
+    $orderId = $orderLog.Groups[1].Value
+    $stockLogId = $orderLog.Groups[2].Value
+    Write-Host "      orderId=$orderId  stockLogId=$stockLogId"
 
     $order = Read-TestSql "SELECT CONCAT_WS('|', id, item_id, promo_id, amount) FROM order_info WHERE user_id = $userId;"
-    $stockLog = Read-TestSql "SELECT CONCAT_WS('|', stock_log_id, item_id, amount, status, order_id) FROM stock_log WHERE user_id = $userId AND request_id = '$requestId';"
-    if ($order -ne "$orderId|6|1|1" -or $stockLog -ne "$stockLogId|6|1|2|$orderId") {
+    $stockLog = Read-TestSql "SELECT CONCAT_WS('|', item_id, amount, status) FROM stock_log WHERE stock_log_id = '$stockLogId';"
+    if ($order -ne "$orderId|6|1|1" -or $stockLog -ne '6|1|2') {
         throw '订单数量、商品、活动或库存流水状态与本轮请求不符。'
     }
 
@@ -189,14 +164,7 @@ try {
     do {
         $dbState = Read-TestSql $stockQuery
         $redisStock = Read-TestRedis @('GET', 'promo_item_stock_6')
-        $receipt = Read-TestSql "SELECT CONCAT_WS('|', item_id, amount) FROM stock_consume_log WHERE stock_log_id = '$stockLogId';"
-        if ($dbState -eq "$expectedStock|$expectedSales" -and $redisStock -eq [string]$expectedStock -and $receipt -eq '6|1') {
-            $doorBefore = Read-TestRedis @('GET', 'promo_door_count_1')
-            $warmup = Invoke-TestApi '/item/publishpromo?id=1'
-            if ($warmup.warmup -ne 'EXISTING' -or (Read-TestRedis @('GET', 'promo_item_stock_6')) -ne $redisStock -or
-                (Read-TestRedis @('GET', 'promo_door_count_1')) -ne $doorBefore) {
-                throw '重复预热改动了库存或大闸。'
-            }
+        if ($dbState -eq "$expectedStock|$expectedSales" -and $redisStock -eq [string]$expectedStock) {
             Write-Host "[6/6] 冒烟通过。新增订单 1 笔，Redis 和 MySQL 库存 $initialStock -> $expectedStock，销量 $initialSales -> $expectedSales。" -ForegroundColor Green
             return
         }

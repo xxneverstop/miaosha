@@ -9,7 +9,6 @@ import com.imooc.miaoshaproject.service.ItemService;
 import com.imooc.miaoshaproject.service.OrderService;
 import com.imooc.miaoshaproject.service.UserService;
 import com.imooc.miaoshaproject.service.model.ItemModel;
-import com.imooc.miaoshaproject.service.model.OrderTransactionOutcome;
 import com.imooc.miaoshaproject.service.model.UserModel;
 import org.junit.Test;
 import org.springframework.aop.framework.ProxyFactory;
@@ -29,19 +28,17 @@ import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
-import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
-/** Exercises real Spring transaction advice and order outcome capture with in-memory collaborators. */
 public class OrderTransactionTest {
 
     @Test
-    public void checkedFailureAfterOrderWriteRecordsRollback() throws Exception {
+    public void checkedFailureAfterOrderWriteRollsBackAndCompensates() throws Exception {
         assertFailureRollsBack(new BusinessException(EmBusinessError.UNKNOWN_ERROR));
     }
 
     @Test
-    public void runtimeFailureAfterOrderWriteRecordsRollback() throws Exception {
+    public void runtimeFailureAfterOrderWriteRollsBackAndCompensates() throws Exception {
         assertFailureRollsBack(new IllegalStateException("injected sales failure"));
     }
 
@@ -58,7 +55,6 @@ public class OrderTransactionTest {
         sequence.setStep(1);
 
         OrderServiceImpl target = new OrderServiceImpl();
-        setField(target, "reservations", new StockReservation(null, "redis", true));
         setField(target, "itemService", stub(ItemService.class, (proxy, method, args) -> {
             switch (method.getName()) {
                 case "getItemByIdInCache":
@@ -67,6 +63,9 @@ public class OrderTransactionTest {
                     return true;
                 case "increaseSales":
                     throw failure;
+                case "increaseStock":
+                    events.add("restore");
+                    return true;
                 default:
                     throw new AssertionError("Unexpected item call: " + method.getName());
             }
@@ -115,26 +114,18 @@ public class OrderTransactionTest {
             protected void doRollback(DefaultTransactionStatus status) {
                 events.add("rollback");
             }
-
-            @Override
-            protected void doCleanupAfterCompletion(Object transaction) {
-                events.add("cleanup");
-            }
         };
         ProxyFactory factory = new ProxyFactory(target);
         factory.addAdvice(new TransactionInterceptor(manager, new AnnotationTransactionAttributeSource()));
         OrderService service = (OrderService) factory.getProxy();
 
-        OrderTransactionOutcome outcome = new OrderTransactionOutcome();
         try {
-            service.createOrder(23, 7, null, 1, "test-stock-log", outcome);
+            service.createOrder(23, 7, null, 1, "test-stock-log");
             fail("Expected the injected failure");
         } catch (Exception actual) {
             assertSame(failure, actual);
         }
-        assertEquals(Arrays.asList("begin", "insert", "rollback", "cleanup"), events);
-        assertTrue(outcome.isRolledBack());
-        assertTrue(outcome.wasRedisDeducted());
+        assertEquals(Arrays.asList("begin", "insert", "rollback", "restore"), events);
     }
 
     private static <T> T stub(Class<T> type, InvocationHandler handler) {

@@ -55,9 +55,3 @@ miaosha:
 
   # 验证码: true | false
   verify-code: false
-  # Verify the Redis stock baseline and finish older in-flight orders before enabling periodic recovery.
-  stock-recovery:
-    enabled: false
-    close-after-seconds: 120
-    sync-after-seconds: 120
-    interval-ms: 10000

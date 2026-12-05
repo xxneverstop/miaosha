@@ -1,5 +1,4 @@
 ﻿#requires -Version 5.1
-# Exercises the smoke script with staged HTTP responses and database/Redis substitutes.
 $ErrorActionPreference = 'Stop'
 $smokeScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'smoke-order.ps1'
 $savedPassword = $env:REDIS_PASSWORD
@@ -25,13 +24,11 @@ function docker {
             'FROM item_stock' { if ($fixture.Placed) { return '9|6' }; return '10|5' }
             'FROM user_info' { if ($fixture.Registered) { return '42' }; return }
             'FROM order_info' { return "$($fixture.OrderId)|6|1|1" }
-            'FROM stock_log' { return "$($fixture.StockLogId)|6|1|2|$($fixture.OrderId)" }
-            'FROM stock_consume_log' { return '6|1' }
+            'FROM stock_log' { return '6|1|2' }
         }
     }
     if ($args -contains 'miaosha-redis') {
         if ($args -contains 'EXISTS') { if ($fixture.Mismatch) { return '0' }; return '1' }
-        if ($args -contains 'promo_door_count_1') { return '49' }
         if ($fixture.Placed) { return '9' }
         return '10'
     }
@@ -45,7 +42,7 @@ function Invoke-RestMethod {
     $fixture.Requests += $path
     $data = $null
 
-    switch -Regex ($path) {
+    switch ($path) {
         '/user/getotp' {
             $fixture.Session = $WebSession
             Add-Content -LiteralPath $fixture.Log -Value "telphone = $($Body.telphone) & otpCode = 12345"
@@ -55,24 +52,15 @@ function Invoke-RestMethod {
             $fixture.Registered = $true
         }
         '/user/login' { $data = $fixture.LoginToken }
-        '^/item/publishpromo\?id=1$' { $data = @{warmup = $(if ($fixture.Placed) { 'EXISTING' } else { 'INITIALIZED' })} }
+        '/item/publishpromo?id=1' {}
         '/order/generatetoken' {
             if ($Body.token -ne $fixture.LoginToken) { throw 'Wrong login token' }
             $data = 'fixture-promo-token'
         }
         '/order/createorder' {
             if ($Body.amount -ne 1 -or $Body.promoToken -ne 'fixture-promo-token') { throw 'Wrong order' }
-            if ($fixture.Placed -and $fixture.RequestId -ne $Body.requestId) { throw 'Retry lost the original request ID' }
-            $fixture.RequestId = [guid]::Parse($Body.requestId).ToString()
-            $data = @{requestId = $fixture.RequestId; orderId = $fixture.OrderId; stockLogId = $fixture.StockLogId}
-            if (-not $fixture.Placed) {
-                $fixture.Placed = $true
-                return @{status = 'pending'; data = @{requestId = $fixture.RequestId}}
-            }
-        }
-        '^/order/result\?requestId=' {
-            if ($path -cne "/order/result?requestId=$($fixture.RequestId)&token=$($fixture.LoginToken)") { throw 'Wrong result query' }
-            $data = @{requestId = $fixture.RequestId; orderId = $fixture.OrderId; stockLogId = $fixture.StockLogId}
+            $fixture.Placed = $true
+            Add-Content -LiteralPath $fixture.Log -Value "Order committed, userId=42, orderId=$($fixture.OrderId), stockLogId=$($fixture.StockLogId)"
         }
         default { throw "Unexpected request: $path" }
     }
@@ -84,7 +72,7 @@ try {
     $env:REDISCLI_AUTH = 'previous-auth'
     $fixture = $global:MiaoshaSmokeFixture
     & $smokeScript -TestDatabase miaosha -AppLogPath $fixture.Log
-    if (-not $fixture.Placed -or $fixture.Requests.Count -ne 10 -or $env:REDISCLI_AUTH -ne 'previous-auth') {
+    if (-not $fixture.Placed -or $fixture.Requests.Count -ne 6 -or $env:REDISCLI_AUTH -ne 'previous-auth') {
         throw 'Smoke order did not complete as expected'
     }
 

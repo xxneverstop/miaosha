@@ -1,22 +1,19 @@
 package com.imooc.miaoshaproject.controller;
 
 import com.google.common.util.concurrent.RateLimiter;
-import com.imooc.miaoshaproject.dataobject.StockLogDO;
 import com.imooc.miaoshaproject.error.BusinessException;
 import com.imooc.miaoshaproject.error.EmBusinessError;
 import com.imooc.miaoshaproject.mq.MqProducer;
 import com.imooc.miaoshaproject.response.CommonReturnType;
+import com.imooc.miaoshaproject.service.ItemService;
+import com.imooc.miaoshaproject.service.OrderService;
 import com.imooc.miaoshaproject.service.PromoService;
-import com.imooc.miaoshaproject.service.impl.StockLogService;
+import com.imooc.miaoshaproject.service.model.OrderModel;
 import com.imooc.miaoshaproject.service.model.UserModel;
 import com.imooc.miaoshaproject.util.CodeUtil;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.rocketmq.client.producer.LocalTransactionState;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
@@ -27,18 +24,18 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import java.awt.image.RenderedImage;
 import java.io.IOException;
-import java.util.HashMap;
 import java.util.Map;
-import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.*;
 
-/** Accepts authenticated order attempts and maps local transaction outcomes to HTTP responses. */
+/**
+ * Created by hzllb on 2018/11/18.
+ */
 @Controller("order")
 @RequestMapping("/order")
 @CrossOrigin(origins = {"*"},allowCredentials = "true")
 public class OrderController extends BaseController {
-    private static final Logger LOGGER = LoggerFactory.getLogger(OrderController.class);
+    @Autowired
+    private OrderService orderService;
 
     @Autowired
     private HttpServletRequest httpServletRequest;
@@ -50,7 +47,7 @@ public class OrderController extends BaseController {
     private MqProducer mqProducer;
 
     @Autowired
-    private StockLogService stockLogs;
+    private ItemService itemService;
 
     @Autowired
     private PromoService promoService;
@@ -73,6 +70,8 @@ public class OrderController extends BaseController {
 
     @PostConstruct
     public void init(){
+        executorService = Executors.newFixedThreadPool(20);
+
         // 有界队列改造，newFixedThreadPool是无界队列
         executorService = new ThreadPoolExecutor(
                 20, 20,                             // 核心线程 = 最大线程 = 20
@@ -81,8 +80,9 @@ public class OrderController extends BaseController {
                 new ThreadPoolExecutor.AbortPolicy() // 队列满时抛异常，不静默丢弃
         );
 
-        orderCreateRateLimiter = RateLimiter.create(5);
+        orderCreateRateLimiter = RateLimiter.create(5);         // 新增：每秒 300 个许可
     }
+    // 331
 
     @RequestMapping(value = "/generateverifycode", method = {RequestMethod.GET, RequestMethod.POST})
     @ResponseBody
@@ -148,180 +148,96 @@ public class OrderController extends BaseController {
     //封装下单请求
     @RequestMapping(value = "/createorder",method = {RequestMethod.POST},consumes={CONTENT_TYPE_FORMED})
     @ResponseBody
-    public CommonReturnType createOrder(@RequestParam Integer itemId, @RequestParam Integer amount,
-                                        @RequestParam(required = false) Integer promoId,
-                                        @RequestParam(required = false) String promoToken,
-                                        @RequestParam String requestId) throws BusinessException {
-        int userId = requireUser().getId();
-        StockLogDO request = new StockLogDO();
-        request.setUserId(userId);
-        request.setRequestId(normalizeRequestId(requestId));
-        request.setItemId(itemId);
-        request.setAmount(amount);
-        request.setPromoId(Integer.valueOf(0).equals(promoId) ? null : promoId);
+    public CommonReturnType createOrder(@RequestParam(name="itemId")Integer itemId,
+                                        @RequestParam(name="amount")Integer amount,
+                                        @RequestParam(name="promoId",required = false)Integer promoId,
+                                        @RequestParam(name="promoToken",required = false)String promoToken) throws BusinessException {
 
-        try {
-            StockLogDO existing = stockLogs.find(userId, request.getRequestId());
-            if (existing != null) {
-                return replayResponse(request, existing);
-            }
-        } catch (RuntimeException e) {
-            return unavailable(request, e);
-        }
+        // 限流判断
         if (!orderCreateRateLimiter.tryAcquire()) {
-            return readResponse(request, new BusinessException(EmBusinessError.RATELIMIT));
+            throw new BusinessException(EmBusinessError.RATELIMIT);
         }
 
-        request.setStockLogId(UUID.randomUUID().toString().replace("-", ""));
-        try {
-            stockLogs.claim(request);
-        } catch (DuplicateKeyException e) {
-            return readResponse(request, null);
-        } catch (RuntimeException e) {
-            // The database may have committed the claim even though the response was lost.
-            return unavailable(request, e);
-        }
-        try {
-            validateAdmission(userId, itemId, request.getPromoId(), promoToken);
-        } catch (BusinessException e) {
-            return rejectClaim(request, e);
-        } catch (RuntimeException e) {
-            return unavailable(request, e);
-        }
-        return runOrder(request);
-    }
 
-    @GetMapping("/result")
-    @ResponseBody
-    public CommonReturnType result(@RequestParam String requestId) throws BusinessException {
-        StockLogDO request = new StockLogDO();
-        request.setUserId(requireUser().getId());
-        request.setRequestId(normalizeRequestId(requestId));
-        return readResponse(request, null);
-    }
 
-    private String normalizeRequestId(String id) throws BusinessException {
-        try {
-            String normalized = UUID.fromString(id).toString();
-            if (normalized.equalsIgnoreCase(id)) {
-                return normalized;
-            }
-        } catch (IllegalArgumentException ignored) {
-            // UUID.fromString accepts shortened groups. Only accept the full canonical shape.
+        //Boolean isLogin = (Boolean) httpServletRequest.getSession().getAttribute("IS_LOGIN");
+        String token = httpServletRequest.getParameterMap().get("token")[0];
+        if(StringUtils.isBlank(token)){
+            throw new BusinessException(EmBusinessError.USER_NOT_LOGIN,"用户还未登陆，不能下单");
         }
-        throw new BusinessException(EmBusinessError.PARAMETER_VALIDATION_ERROR, "requestId 必须是 UUID");
-    }
 
-    private UserModel requireUser() throws BusinessException {
-        String token = httpServletRequest.getParameter("token");
-        UserModel user = StringUtils.isBlank(token) ? null : (UserModel) redisTemplate.opsForValue().get(token);
-        if (user == null) {
-            throw new BusinessException(EmBusinessError.USER_NOT_LOGIN);
+        //获取用户的登陆信息
+        //UserModel userModel = (UserModel)httpServletRequest.getSession().getAttribute("LOGIN_USER");
+
+        UserModel userModel = (UserModel) redisTemplate.opsForValue().get(token);
+        if(userModel==null){
+            throw new BusinessException(EmBusinessError.USER_NOT_LOGIN,"用户还未登陆，不能下单");
         }
-        return user;
-    }
 
-    private void validateAdmission(Integer userId, Integer itemId, Integer promoId, String promoToken)
-            throws BusinessException {
+        // 秒杀大闸：校验令牌（可通过 miaosha.second-kill-gate=false 关闭，方便压测）
         if (secondKillGate && promoId != null) {
-            String expected = (String) redisTemplate.opsForValue().get(
-                    "promo_token_" + promoId + "_userid_" + userId + "_itemid_" + itemId);
-            if (expected == null || !StringUtils.equals(promoToken, expected)) {
+            String inRedisPromoToken = (String) redisTemplate.opsForValue().get(
+                    "promo_token_" + promoId + "_userid_" + userModel.getId() + "_itemid_" + itemId);
+            if (inRedisPromoToken == null) {
+                throw new BusinessException(EmBusinessError.PARAMETER_VALIDATION_ERROR, "秒杀令牌校验失败");
+            }
+            if (!org.apache.commons.lang3.StringUtils.equals(promoToken, inRedisPromoToken)) {
                 throw new BusinessException(EmBusinessError.PARAMETER_VALIDATION_ERROR, "秒杀令牌校验失败");
             }
         }
+
+
+
+        //OrderModel orderModel = orderService.createOrder(userModel.getId(),itemId,promoId,amount);
+
+        // 售罄快速失败（可通过 miaosha.sold-out-flag=false 关闭，方便压测）
         if (soldOutFlag && redisTemplate.hasKey("promo_item_stock_invalid_" + itemId)) {
             throw new BusinessException(EmBusinessError.STOCK_NOT_ENOUGH);
         }
-    }
 
-    private CommonReturnType runOrder(StockLogDO request) throws BusinessException {
-        Runnable task = () -> mqProducer.transactionAsyncReduceStock(request.getUserId(), request.getItemId(),
-                request.getPromoId(), request.getAmount(), request.getStockLogId());
-        try {
-            if (queueDischarge) {
-                executorService.submit(task).get();
-            } else {
-                task.run();
-            }
-        } catch (RejectedExecutionException e) {
-            if (queueDischarge) {
-                return rejectClaim(request, new BusinessException(EmBusinessError.RATELIMIT));
-            }
-            return readResponse(request, null);
-        } catch (InterruptedException e) {
-            // A submitted task can still commit. Look it up without cancelling it or dropping the interrupt.
+        //// 加入库存流水 init 状态
+        //String stockLogId = itemService.initStockLog(itemId, amount);
+        //
+        //// 再去完成对应的下单事务型消息机制
+        //if (!mqProducer.transactionAsyncReduceStock(userModel.getId(), itemId, promoId, amount, stockLogId)) {
+        //    throw new BusinessException(EmBusinessError.UNKNOWN_ERROR, "下单失败");
+        //}
+
+
+        // 队列泄洪（可通过 miaosha.queue-discharge=false 关闭，变为同步直调，方便压测对比）
+        if (queueDischarge) {
+            // 同步调用线程池的 submit 方法
+            // 拥塞窗口为 20 的等待队列，用来队列化泄洪
             try {
-                return readResponse(request, null);
-            } finally {
-                Thread.currentThread().interrupt();
+                Future<Object> future = executorService.submit(new Callable<Object>() {
+                    @Override
+                    public Object call() throws Exception {
+                        // 加入库存流水 init 状态
+                        String stockLogId = itemService.initStockLog(itemId, amount);
+                        // 再去完成对应的下单事务型消息机制
+                        if (!mqProducer.transactionAsyncReduceStock(userModel.getId(), itemId, promoId, amount, stockLogId)) {
+                            throw new BusinessException(EmBusinessError.UNKNOWN_ERROR, "下单失败");
+                        }
+                        return null;
+                    }
+                });
+                future.get();     // 同步阻塞等待结果
+            } catch (RejectedExecutionException e) {
+                // 线程池队列满了，拒绝新任务
+                throw new BusinessException(EmBusinessError.RATELIMIT);
+            } catch (InterruptedException e) {
+                throw new BusinessException(EmBusinessError.UNKNOWN_ERROR);
+            } catch (ExecutionException e) {
+                throw new BusinessException(EmBusinessError.UNKNOWN_ERROR);
             }
-        } catch (ExecutionException | RuntimeException e) {
-            LOGGER.warn("Order task did not return normally, stockLogId={}", request.getStockLogId(), e);
+        } else {
+            // 同步直调模式（不经过线程池），方便压测对比延迟和吞吐
+            String stockLogId = itemService.initStockLog(itemId, amount);
+            if (!mqProducer.transactionAsyncReduceStock(userModel.getId(), itemId, promoId, amount, stockLogId)) {
+                throw new BusinessException(EmBusinessError.UNKNOWN_ERROR, "下单失败");
+            }
         }
-        return readResponse(request, null);
-    }
 
-    private CommonReturnType rejectClaim(StockLogDO request, BusinessException reason) throws BusinessException {
-        if (mqProducer.closePendingOrder(request.getStockLogId()) == LocalTransactionState.ROLLBACK_MESSAGE) {
-            return failed(resultData(request, request), reason.getErrCode(), reason.getErrMsg());
-        }
-        return readResponse(request, null);
-    }
-
-    private CommonReturnType readResponse(StockLogDO request, BusinessException ifNotFound) throws BusinessException {
-        StockLogDO existing;
-        try {
-            existing = stockLogs.find(request.getUserId(), request.getRequestId());
-        } catch (RuntimeException e) {
-            return unavailable(request, e);
-        }
-        if (existing == null && ifNotFound != null) {
-            throw ifNotFound;
-        }
-        return replayResponse(request, existing);
-    }
-
-    private CommonReturnType replayResponse(StockLogDO request, StockLogDO existing) throws BusinessException {
-        Map<String, Object> data = resultData(request, existing);
-        if (existing == null) {
-            data.put("found", false);
-            return CommonReturnType.create(data, "pending");
-        }
-        if (request.getItemId() != null && (!Objects.equals(request.getItemId(), existing.getItemId())
-                || !Objects.equals(request.getAmount(), existing.getAmount())
-                || !Objects.equals(request.getPromoId(), existing.getPromoId()))) {
-            throw new BusinessException(EmBusinessError.PARAMETER_VALIDATION_ERROR, "requestId 已用于不同的购买参数");
-        }
-        LocalTransactionState state = MqProducer.stateOf(existing);
-        if (state == LocalTransactionState.COMMIT_MESSAGE && existing.getOrderId() != null) {
-            data.put("orderId", existing.getOrderId());
-            return CommonReturnType.create(data);
-        }
-        if (state == LocalTransactionState.ROLLBACK_MESSAGE) {
-            return failed(data, EmBusinessError.UNKNOWN_ERROR.getErrCode(), "下单失败");
-        }
-        return CommonReturnType.create(data, "pending");
-    }
-
-    private CommonReturnType unavailable(StockLogDO request, Exception e) {
-        LOGGER.warn("Request result uncertain, requestId={}, candidateStockLogId={}",
-                request.getRequestId(), request.getStockLogId(), e);
-        return CommonReturnType.create(resultData(request, null), "pending");
-    }
-
-    private Map<String, Object> resultData(StockLogDO request, StockLogDO existing) {
-        Map<String, Object> data = new HashMap<>();
-        data.put("requestId", request.getRequestId());
-        if (existing != null) {
-            data.put("stockLogId", existing.getStockLogId());
-        }
-        return data;
-    }
-
-    private CommonReturnType failed(Map<String, Object> data, int code, String message) {
-        data.put("errCode", code);
-        data.put("errMsg", message);
-        return CommonReturnType.create(data, "fail");
+        return CommonReturnType.create(null);
     }
 }
