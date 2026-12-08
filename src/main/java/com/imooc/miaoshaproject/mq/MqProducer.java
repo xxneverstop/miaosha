@@ -1,6 +1,8 @@
 package com.imooc.miaoshaproject.mq;
 
 import com.alibaba.fastjson.JSON;
+import com.imooc.miaoshaproject.dataobject.StockLogDO;
+import com.imooc.miaoshaproject.service.StockLogService;
 import com.imooc.miaoshaproject.service.model.OrderTransactionResult;
 import org.apache.rocketmq.client.exception.MQBrokerException;
 import org.apache.rocketmq.client.exception.MQClientException;
@@ -45,6 +47,9 @@ public class MqProducer {
     @Autowired
     private LocalTransactionListener localTransactionListener;
 
+    @Autowired
+    private StockLogService stockLogService;
+
     /**
      * 初始化普通 Producer 和事务 Producer，并注册本地事务监听器。
      *
@@ -64,17 +69,26 @@ public class MqProducer {
     }
 
     /**
-     * 发送库存同步事务消息，并保留成功、明确失败和待确认三种业务结果。
+     * 发送库存同步事务消息（兼容不传 requestId 的旧调用）。
+     */
+    public OrderTransactionResult transactionAsyncReduceStock(Integer userId, Integer itemId, Integer promoId,
+                                                               Integer amount, String stockLogId) {
+        return transactionAsyncReduceStock(userId, itemId, promoId, amount, stockLogId, null);
+    }
+
+    /**
+     * 发送库存同步事务消息，并保留成功（含 orderId）、明确失败和待确认三种业务结果。
      *
      * @param userId 用户编号
      * @param itemId 商品编号
      * @param promoId 活动编号
      * @param amount 购买数量
      * @param stockLogId 库存流水编号
+     * @param requestId 客户端请求号
      * @return 事务型下单结果
      */
     public OrderTransactionResult transactionAsyncReduceStock(Integer userId, Integer itemId, Integer promoId,
-                                                               Integer amount, String stockLogId) {
+                                                               Integer amount, String stockLogId, String requestId) {
         Map<String, Object> bodyMap = new HashMap<>();
         bodyMap.put("itemId", itemId);
         bodyMap.put("amount", amount);
@@ -94,21 +108,24 @@ public class MqProducer {
             sendResult = transactionMQProducer.sendMessageInTransaction(message, argsMap);
         } catch (MQClientException e) {
             // 发送异常无法证明订单事务已经回滚，保留待确认结果并交给后续回查或人工处理。
-            LOGGER.warn("事务消息发送结果未知，stockLogId={}", stockLogId, e);
-            return OrderTransactionResult.pending(stockLogId);
+            LOGGER.warn("事务消息发送结果未知，stockLogId={}, requestId={}", stockLogId, requestId, e);
+            return OrderTransactionResult.pending(requestId, stockLogId);
         }
 
         if (sendResult == null || sendResult.getLocalTransactionState() == null) {
-            return OrderTransactionResult.pending(stockLogId);
+            return OrderTransactionResult.pending(requestId, stockLogId);
         }
         LocalTransactionState state = sendResult.getLocalTransactionState();
         if (state == LocalTransactionState.COMMIT_MESSAGE) {
-            return OrderTransactionResult.success(stockLogId);
+            // 事务已提交，读取流水里原子写入的 orderId 返回给调用方，支撑幂等结果核对。
+            StockLogDO stockLog = stockLogService == null ? null : stockLogService.getById(stockLogId);
+            String orderId = stockLog == null ? null : stockLog.getOrderId();
+            return OrderTransactionResult.success(requestId, stockLogId, orderId);
         }
         if (state == LocalTransactionState.ROLLBACK_MESSAGE) {
-            return OrderTransactionResult.failed(stockLogId);
+            return OrderTransactionResult.failed(requestId, stockLogId);
         }
-        return OrderTransactionResult.pending(stockLogId);
+        return OrderTransactionResult.pending(requestId, stockLogId);
     }
 
     /**

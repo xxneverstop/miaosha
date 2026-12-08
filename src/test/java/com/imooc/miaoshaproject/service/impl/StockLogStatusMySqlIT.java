@@ -118,11 +118,70 @@ public class StockLogStatusMySqlIT {
     }
 
     /**
+     * 双线程并发使用相同 (user_id, request_id) 登记流水时，唯一索引保证只写入一行，
+     * 另一线程捕获冲突后安全回查到同一条流水记录。
+     */
+    @Test
+    public void concurrentCreateOrFindResolvesUniqueKeyConflict() throws Exception {
+        StockLogService service = transactionalService();
+        final int userId = 9001;
+        final String requestId = "it-req-" + UUID.randomUUID().toString().replace("-", "");
+        final java.util.concurrent.CountDownLatch ready = new java.util.concurrent.CountDownLatch(2);
+        final java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Callable<StockLogService.CreateResult> task = () -> {
+                ready.countDown();
+                start.await();
+                return service.createOrFind(userId, requestId, 1, 6, 1);
+            };
+            java.util.concurrent.Future<StockLogService.CreateResult> first = pool.submit(task);
+            java.util.concurrent.Future<StockLogService.CreateResult> second = pool.submit(task);
+            ready.await();
+            start.countDown();
+
+            StockLogService.CreateResult r1 = first.get();
+            StockLogService.CreateResult r2 = second.get();
+            stockLogIds.add(r1.getStockLog().getStockLogId());
+            if (!r2.getStockLog().getStockLogId().equals(r1.getStockLog().getStockLogId())) {
+                stockLogIds.add(r2.getStockLog().getStockLogId());
+            }
+
+            // 只有一个线程真正创建了流水，两个线程最终看到的 stockLogId 必须完全一致。
+            assertEquals(true, r1.isCreated() ^ r2.isCreated());
+            assertEquals(r1.getStockLog().getStockLogId(), r2.getStockLog().getStockLogId());
+            Integer count = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM stock_log WHERE user_id = ? AND request_id = ?",
+                    Integer.class, userId, requestId);
+            assertEquals(Integer.valueOf(1), count);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    /**
+     * status=1 条件更新为 status=2 时同步写入 order_id；已提交或已回滚记录不会被重复改写。
+     */
+    @Test
+    public void markCommittedIfPendingWritesOrderIdAtomically() {
+        StockLogService service = transactionalService();
+        String requestId = "it-commit-" + UUID.randomUUID().toString().replace("-", "");
+        StockLogService.CreateResult created = service.createOrFind(9002, requestId, 1, 6, 1);
+        String stockLogId = created.getStockLog().getStockLogId();
+        stockLogIds.add(stockLogId);
+
+        assertEquals(true, service.markCommittedIfPending(stockLogId, "2026120800000100"));
+        assertEquals(false, service.markCommittedIfPending(stockLogId, "2026120800000200"));
+        StockLogDO committed = service.getByUserAndRequestId(9002, requestId);
+        assertEquals(Integer.valueOf(2), committed.getStatus());
+        assertEquals("2026120800000100", committed.getOrderId());
+    }
+
+    /**
      * 给库存流水服务装上真实事务拦截器，验证 REQUIRES_NEW 的运行效果。
      */
     private static StockLogService transactionalService() {
         StockLogServiceImpl target = new StockLogServiceImpl();
-        setField(target, "stockLogDOMapper", stockLogMapper);
         setField(target, "stockLogStatusMapper", stockLogStatusMapper);
         ProxyFactory factory = new ProxyFactory(target);
         factory.setProxyTargetClass(true);

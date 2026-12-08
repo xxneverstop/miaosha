@@ -16,6 +16,7 @@ public enum EmBusinessError implements CommonError {
     STOCK_NOT_ENOUGH(30001,"库存不足"),
     MQ_SEND_FAIL(30002,"库存异步消息失败"),
     RATELIMIT(30003, "活动太火爆，请稍后再试"),
+    QUEUE_BUSY(30004, "当前下单人数过多，请稍后再试"),
     ;
 
     EmBusinessError(int errCode,String errMsg){

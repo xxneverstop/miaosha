@@ -194,13 +194,10 @@ public class OrderServiceImpl implements OrderService {
         // 写入销量
         itemService.increaseSales(itemId,amount);
 
-        // 设置库存流水状态为成功
-        StockLogDO stockLogDO = stockLogDOMapper.selectByPrimaryKey(stockLogId);
-        if (stockLogDO == null) {
-            throw new BusinessException(EmBusinessError.UNKNOWN_ERROR);
+        // 在同一订单事务内条件更新流水状态为成功并绑定订单号，防止已回滚流水被误覆盖。
+        if (!stockLogService.markCommittedIfPending(stockLogId, orderModel.getId())) {
+            throw new BusinessException(EmBusinessError.UNKNOWN_ERROR, "库存流水状态更新失败");
         }
-        stockLogDO.setStatus(2);   // 2 = 成功
-        stockLogDOMapper.updateByPrimaryKeySelective(stockLogDO);
 
         //// 临时故障注入：验证写入后发生业务异常时能否回滚，实验结束后删除
         //if (itemId == 6 && amount == 1) {

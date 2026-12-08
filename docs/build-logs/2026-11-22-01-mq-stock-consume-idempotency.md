@@ -160,7 +160,7 @@ docker exec $testBroker sh mqadmin consumerProgress -n $testNameServer -g stock_
 4. 看到 `SEND_OK` 后，找到发送结果对应的 Topic 和队列。重复查询消费组进度，等 `Consumer Offset` 大于该消息的 `queueOffset`，再查询 `item_stock`、`stock_consume_log` 和 `order_info`。通过标准是库存保持 9、该流水的消费记录仍只有一行、本轮订单增量仍为一行。消息 ID 会变，业务流水号保持一致。这个操作验证人工重放业务载荷。上面的实测记录另外覆盖了 Broker 自己安排的重试。 [RocketMQ 4.9.4 发送命令源码](https://github.com/apache/rocketmq/blob/rocketmq-all-4.9.4/tools/src/main/java/org/apache/rocketmq/tools/command/message/SendMessageCommand.java#L43-L55)
 5. 记录重放前后库存、消费行和位点。结束测试 App，停止自己创建的测试容器，并移除专用网络。
 
-本节记录的是人工复验方法。补充记录时只重跑了常规 Maven 测试，C 的手工重放命令用 Context7 和 4.9.4 源码核对。
+本节记录的是人工复验方法。补充记录时只重跑了常规 Maven 测试，C 的手工重放命令用 4.9.4 源码核对。
 
 ## 8. 从哪里读代码和改动
 

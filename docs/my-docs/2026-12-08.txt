@@ -1,0 +1,3463 @@
+# 查找高并发流量控制内容
+
+> 该项目中有关“高并发流量怎么打住”的内容有哪些
+
+<details><summary>4 previous messages</summary>
+
+> 我会用 codebase-memory 技能追踪秒杀请求经过的限流和削峰逻辑，再核对配置、压测记录和待实施方案。
+>
+> <details><summary>Ran 11 commands</summary>
+>
+> - Ran `$taskPaths = @('C:/Users/xiong/.codex/skills/codebase-memory/SKILL.md','D:/workspace/dianshangmiaosha/AGENTS.md'); foreach ($taskPath in $taskPaths) { if (Test-Path -LiteralPath $taskPath -PathType Leaf) { "[$taskPath]"; Get-Content -LiteralPath $taskPath -Encoding UTF8 } }`
+> - Ran `Get-Command 'codebase-memory-mcp','rg','node','python' -ErrorAction SilentlyContinue | Select-Object Name,Source; $taskConfig = Join-Path $env:USERPROFILE '.codex/config.toml'; if (Test-Path -LiteralPath $taskConfig -PathType Leaf) { Select-String -LiteralPath $taskConfig -Pattern '^\s*\[mcp_servers\.[^\]]*codebase.memory','^\s*command\s*=.*codebase.memory' | ForEach-Object { $_.Line } }; $taskLocalConfig = Join-Path (Get-Location) '.mcp.json'; if (Test-Path -LiteralPath $taskLocalConfig -PathType Leaf) { $taskMcp = Get-Content -Raw -Encoding UTF8 -LiteralPath $taskLocalConfig | ConvertFrom-Json; $taskMcp.mcpServers.PSObject.Properties | Where-Object { $_.Name -match 'codebase' } | ForEach-Object { [PSCustomObject]@{Name=$_.Name;Command=$_.Value.command} } }`
+> - Ran `$taskReads = @(@{name='Docs index'; args=@('-n','^','docs/README.md')},@{name='Likely references';args=@('--files','docs','scripts','-g','*.md','-g','*.conf','-g','*nginx*','-g','*.jmx')},@{name='README anchors';args=@('-n','-i','并发|限流|削峰|防刷|售罄|队列|缓存|QPS|nginx|JMeter|流量|大闸|消息','README.md')}); foreach ($taskRead in $taskReads) { "[$($taskRead.name)]"; rg @($taskRead.args) }`
+> - Ran `codebase-memory-mcp --help`
+> - Ran `rg --files docs nginx scripts -g '*.md' -g '*.conf' -g '*nginx*' -g '*.jmx' -g '*.jtl'; rg -n '^#{1,4} |高并发流量怎么打住|流量.*打住|打住.*流量' docs/roadmap docs/narrative docs/reference -g '*.md'`
+> - Ran ``rg -n 'limit_(req|conn)|upstream|server |proxy_|keepalive|worker_|location |ip_hash' nginx -g '*.conf'; rg -n '^#{2,4} |^\| `miaosha\.|^\| .*限流|^\| .*令牌|^\| .*缓存|RateLimiter|Future.get' README.md``
+> - Ran `rg -n -i '高并发流量|打住|流量治理|集群限流|全局限流|分布式限流|应用层限流|入口限流|网关限流|限流配置|热点保护|Sentinel|踩踏' README.md docs -g '*.md'`
+> - Ran `codebase-memory-mcp cli list_projects`
+> - Ran ``@'
+> const { execFile } = require('node:child_process');
+> const { promisify } = require('node:util');
+> const fs = require('node:fs/promises');
+> const run = promisify(execFile);
+> const project = 'D-workspace-dianshangmiaosha';
+> const graph = (name, args) => run('codebase-memory-mcp', ['cli', name, JSON.stringify({project, ...args})]).then(x => x.stdout.trim());
+> async function sections(file, ranges) {
+>   const lines = (await fs.readFile(file, 'utf8')).split(/\r?\n/);
+>   return ranges.flatMap(([a,b]) => lines.slice(a-1,b).map((line,i)=>`${a+i}: ${line}`)).join('\n');
+> }
+> const work = [
+>  ['Graph schema', graph('get_graph_schema', {})],
+>  ['Graph status', graph('index_status', {})],
+>  ['Current read/write design', sections('README.md', [[61,93],[358,371]])],
+>  ['Planned traffic features', sections('docs/roadmap/roadmap-v2.md', [[66,78],[265,275]])],
+>  ['Interview topics in project', sections('docs/reference/秒杀项目面试问题与简历修改建议.md', [[5,16],[26,38]])],
+>  ['Nginx example', sections('nginx/nginx-scale.conf', [[1,27]])]
+> ];
+> Promise.allSettled(work.map(x=>x[1])).then(results => results.forEach((v,i) => console.log(`${work[i][0]}\n${v.status === 'fulfilled' ? v.value : String(v.reason)}`)));
+> '@ | node``
+> - Ran ``@'
+> const {execFile} = require('node:child_process');
+> const {promisify} = require('node:util');
+> const run = promisify(execFile);
+> const project = 'D-workspace-dianshangmiaosha';
+> const jobs = [
+>  ['Traffic entry classes', 'search_graph', {label:'Class',name_pattern:'^(OrderController|PromoServiceImpl|ItemController|CacheServiceImpl|ItemServiceImpl|OrderServiceImpl|MqProducer|MqConsumer|WebServerConfiguration)$',limit:15}],
+>  ['Traffic entry methods', 'search_graph', {label:'Method',name_pattern:'^(createOrder|generateToken|generateSecondKillToken|generateVerifyCode|publishPromo|decreaseStock|transactionAsyncReduceStock|getItem|getItemByIdInCache|consumeOnce)$',limit:30}],
+>  ['Project traffic materials', 'search_graph', {label:'Section',name_pattern:'流量|削峰|限流|队列',limit:12}]
+> ];
+> Promise.allSettled(jobs.map(async ([title,tool,args]) => {
+>  const {stdout} = await run('codebase-memory-mcp',['cli',tool,JSON.stringify({project,...args})]);
+>  const value = JSON.parse(stdout);
+>  const items = value.results || value.nodes;
+>  if (!Array.isArray(items)) return JSON.stringify(value);
+>  return items.map(x=>`${x.qualified_name || x.name} | ${x.file_path || ''}:${x.start_line || ''}-${x.end_line || ''}`).join('\n') || JSON.stringify(value);
+> })).then(results => results.forEach((v,i)=>console.log(`${jobs[i][0]}\n${v.status === 'fulfilled' ? v.value : String(v.reason)}`)));
+> '@ | node``
+> - Ran ``@'
+> const { execFile } = require('node:child_process');
+> const { promisify } = require('node:util');
+> const fs = require('node:fs/promises');
+> const run = promisify(execFile);
+> const project = 'D-workspace-dianshangmiaosha';
+> const pkg = `${project}.src.main.java.com.imooc.miaoshaproject`;
+> const graph = async (name, args) => JSON.parse((await run('codebase-memory-mcp', ['cli',name,JSON.stringify({project,...args})])).stdout);
+> const snippets = async (qualifiedName) => {
+>   const x = await graph('get_code_snippet', {qualified_name:`${pkg}.${qualifiedName}`});
+>   return JSON.stringify(x, null, 1);
+> };
+> const jobs = [
+>  ['Order route trace', graph('trace_path', {function_name:'OrderController.createOrder', direction:'outbound',depth:2}).then(x=>JSON.stringify(x).slice(0,6500))],
+>  ['Rate limiting and queue snippet', snippets('controller.OrderController.OrderController.createOrder')],
+>  ['Redis quota and token snippet', snippets('service.impl.PromoServiceImpl.PromoServiceImpl.generateSecondKillToken')],
+>  ['Config', fs.readFile('src/main/resources/application.yml','utf8').then(x=>x.split(/\r?\n/).flatMap((s,i)=>/^miaosha|^(  )(?:stock-mode|verify-code|cache-mode|sold-out-flag|second-kill-gate|queue-discharge|mq-async-sync|.*rate.limit)/i.test(s)?[`${i+1}: ${s}`]:[]).join('\n'))],
+>  ['Workspace state', run('git',['status','--short','--branch']).then(x=>x.stdout.trim())]
+> ];
+> Promise.allSettled(jobs.map(x=>x[1])).then(results => results.forEach((v,i) => console.log(`${jobs[i][0]}\n${v.status === 'fulfilled' ? v.value : String(v.reason)}`)));
+> '@ | node``
+>
+> </details>
+>
+> 基础配置默认开启大闸、售罄检查和有界队列，验证码校验默认关闭。发令牌时扣的是活动总额度，下单时还有一道独立的单实例限流。
+>
+> <details><summary>Ran 3 commands</summary>
+>
+> - Ran ``@'
+> const {execFile} = require('node:child_process');
+> const {promisify} = require('node:util');
+> const fs = require('node:fs/promises');
+> const run = promisify(execFile);
+> const project = 'D-workspace-dianshangmiaosha';
+> const pkg = `${project}.src.main.java.com.imooc.miaoshaproject`;
+> const graph = async (name, args) => JSON.parse((await run('codebase-memory-mcp', ['cli',name,JSON.stringify({project,...args})])).stdout);
+> const sourceRoot = 'src/main/java/com/imooc/miaoshaproject/';
+> const filters = [
+>  ['Order controller on disk','controller/OrderController.java', /RateLimiter|ThreadPoolExecutor|LinkedBlockingQueue|AbortPolicy|@PostConstruct|createOrder\(|value = "\/|^\s+if \(|promo_item_stock_invalid_|verify_code_|verifyCode|TimeUnit.MINUTES|generateSecondKillToken\(|Future<|future\.get|catch \(|RATELIMIT|rejected|requestId|transactionAsyncReduceStock\(/],
+>  ['Promo publication and quota on disk','service/impl/PromoServiceImpl.java', /public .*\(|promo_door_count|promo_item_stock|isAfterNow|isBeforeNow|getItemByIdInCache|getUserByIdInCache|selectByPrimaryKey|UUID|promo_token_|TimeUnit.MINUTES/],
+>  ['Item stock and read cache on disk','service/impl/ItemServiceImpl.java', /DECREASE_STOCK_LUA|redis.call|public (boolean decreaseStock|ItemModel getItemByIdInCache)|stockMode|stock_invalid|redisTemplate.execute|item_validate_|TimeUnit.MINUTES|decreaseStock\(/],
+>  ['Read controller and Caffeine on disk','controller/ItemController.java', /CacheMode|cacheMode|RequestMapping|cacheService\.|getItemById\(|opsForValue\(\)|TimeUnit.MINUTES/],
+>  ['Caffeine on disk','service/impl/CacheServiceImpl.java', /Caffeine|initialCapacity|maximumSize|expireAfterWrite|TimeUnit|public /]
+> ];
+> const jobs = [['Route trace with exact name', graph('trace_path', {function_name:`${pkg}.controller.OrderController.OrderController.createOrder`,direction:'outbound',depth:1}).then(x=>JSON.stringify(x).slice(0,2200))], ...filters.map(([label,path,pattern])=>[label,fs.readFile(sourceRoot+path,'utf8').then(text=>text.split(/\r?\n/).flatMap((s,i)=>pattern.test(s)?[`${i+1}: ${s.trimEnd()}`]:[]).join('\n'))])];
+> Promise.allSettled(jobs.map(x=>x[1])).then(results=>results.forEach((v,i)=>console.log(`${jobs[i][0]}\n${v.status==='fulfilled'?v.value:String(v.reason)}`)));
+> '@ | node``
+> - Ran ``@'
+> const fs = require('node:fs/promises');
+> const base = 'src/main/java/com/imooc/miaoshaproject/';
+> const jobs = [
+>  ['Pool settings',base+'controller/OrderController.java',(s,i)=>i>=70&&i<=84],
+>  ['Order transaction',base+'service/impl/OrderServiceImpl.java',s=>/public .*createOrder|Transaction|decreaseStock\(|insertSelective\(|increaseSales|mqAsyncSync|syncDecreaseStock/.test(s)],
+>  ['Producer and consumer',base+'mq/MqProducer.java',s=>/public .*transactionAsyncReduceStock|sendMessageInTransaction|executeLocalTransaction|COMMIT_MESSAGE|orderService.createOrder/.test(s)],
+>  ['MQ DB synchronization',base+'mq/MqConsumer.java',s=>/mqAsyncSync|consumeOnce|CONSUME_SUCCESS|RECONSUME_LATER|MessageListener|stockLogId|consumeThread/.test(s)],
+>  ['Keep-alive configuration',base+'config/WebServerConfiguration.java',s=>/setKeepAliveTimeout|setMaxKeepAliveRequests|void customize|class WebServerConfiguration/.test(s)],
+>  ['Business response',base+'error/EmBusinessError.java',s=>/RATELIMIT|STOCK_NOT_ENOUGH/.test(s)],
+>  ['Current press-test procedure and historical scope','README.md',(s,i)=>i>=358&&i<=370],
+>  ['Flow protection documentation headings','docs/backup/第九十章-流量削峰防刷限流代码改动详解.md',s=>/^#{1,3} .*([限流闸峰塞刷]|队列|全景|库存|对比|面试)/.test(s)],
+>  ['Index headings and evidence','docs/README.md',(s,i)=>i>=21&&i<=43],
+>  ['Nginx entrypoint','nginx/nginx.conf',(s,i)=>i===2||i===14||i===20]
+> ];
+> Promise.allSettled(jobs.map(async ([,path,keep]) => (await fs.readFile(path,'utf8')).split(/\r?\n/).flatMap((s,i)=>keep(s,i+1)?[`${i+1}: ${s}`]:[]).join('\n'))).then(results => results.forEach((v,i)=>console.log(`${jobs[i][0]}\n${v.status==='fulfilled'?v.value:String(v.reason)}`)));
+> '@ | node``
+> - Ran ``@'
+> const {execFile}=require('node:child_process');
+> const {promisify}=require('node:util');
+> const fs=require('node:fs/promises');
+> const run=promisify(execFile);
+> const project='D-workspace-dianshangmiaosha';
+> const related = 'docs/backup/第九十章-流量削峰防刷限流代码改动详解.md';
+> const jobs=[
+>   ['Additional controls in the graph',run('codebase-memory-mcp',['cli','search_graph',JSON.stringify({project,name_pattern:'(?i)rateLimiter|discharge|sold.?out|verifyCodeEnabled|disable.*order|seckill|keepalive',limit:30})]).then(({stdout})=>{const x=JSON.parse(stdout);return (x.results||x.nodes||[]).map(n=>`${n.name} ${n.file_path}`).join('\n')||JSON.stringify(x);})],
+>   ['Historical outbound/UI material by section',fs.readFile(related,'utf8').then(text=>text.split(/\r?\n/).flatMap((s,i)=>/^#{1,2} /.test(s)?[`${i+1}: ${s}`]:[]).join('\n'))],
+>   ['Load-test artifacts',run('rg',['--files','-g','*.jmx','-g','*.jtl']).then(x=>x.stdout.trim(),err=>err.code===1?'No matching .jmx/.jtl in normal workspace search':Promise.reject(err))],
+>   ['Reference points in historical docs',run('rg',['-n','^# |^## .*限流|^## .*参数|^## .*结果|^## .*方案','docs/backup/线程池有界队列改造.md','docs/backup/multi-level-cache-interview.md','docs/backup/秒杀系统压测结果报告.md']).then(x=>x.stdout.trim())]
+> ];
+> Promise.allSettled(jobs.map(x=>x[1])).then(results=>results.forEach((v,i)=>console.log(`${jobs[i][0]}\n${v.status==='fulfilled'?v.value:String(v.reason)}`)));
+> '@ | node``
+>
+> </details>
+</details>
+
+项目里最直接的流量控制在两个接口：`/order/generatetoken` 控制**发多少购买资格**，`/order/createorder` 控制**下单请求以多快的速度进入、同时能处理和积压多少**。 [秒杀准入与下单](./README.md:72)
+
+### 下单链路的流量控制
+
+| 机制 | 当前实现 |
+|---|---|
+| **验证码防刷** | 申请秒杀令牌时可以校验图形验证码，减少脚本批量申请。基础配置默认关闭验证码校验。 [发令牌入口](./src/main/java/com/imooc/miaoshaproject/controller/OrderController.java:111) · [基础配置](./src/main/resources/application.yml:37) |
+| **活动大闸与秒杀令牌** | 发布活动时把 Redis 大闸设为**库存 × 5**。发令牌前检查售罄和活动状态，每次发放扣一个额度，额度用尽就拒绝。令牌绑定活动、用户和商品，有效期 **30 分钟**，下单校验后仍可复用。 [大闸与令牌实现](./src/main/java/com/imooc/miaoshaproject/service/impl/PromoServiceImpl.java:40) |
+| **单实例限流与售罄快拒** | 下单入口先用 Guava `tryAcquire()` 按**每实例每秒 5 个许可**放行，拿不到许可就返回业务码 `30003`。通过后，再依次检查登录、活动令牌和售罄标记，售罄请求在入队前返回。 [下单入口](./src/main/java/com/imooc/miaoshaproject/controller/OrderController.java:149) |
+| **有界队列削峰** | 默认用 **20 个工作线程 + 100 个等待位置**承接下单任务，队列满了就拒绝，同样返回 `30003`。已接受的请求通过 `Future.get()` 等待下单结果。 [线程池初始化](./src/main/java/com/imooc/miaoshaproject/controller/OrderController.java:71) · [有界队列改造](./docs/backup/线程池有界队列改造.md) |
+
+### 读写链路的减压
+
+- **读侧用缓存和代理分流。** 商品详情先查 Caffeine，再查 Redis，最后回源 MySQL。Nginx 可直接返回静态资源，双实例配置会把后端请求分给两个应用实例。 [多级缓存](./README.md:61) · [Nginx 双实例配置](./nginx/nginx-scale.conf:1)
+- **写侧用 Redis Lua 和 RocketMQ。** Lua 原子判断并扣减库存，归零时设置售罄标记。订单和销量仍在下单事务中写 MySQL，默认由 RocketMQ 消费者随后同步数据库库存。 [Lua 扣库存](./README.md:92) · [事务消息与库存流水](./README.md:110)
+
+项目里最集中的讲解是[流量削峰、防刷与限流](./docs/backup/第九十章-流量削峰防刷限流代码改动详解.md)。跨实例共享配额和可配置限流列在 [Roadmap S5](./docs/roadmap/roadmap-v2.md:265)。**142 → 1,200 QPS 是历史报告数据，当前默认配置仍待复测**。README 的复测口径按 JSON 业务结果分别统计成功、限流、库存不足和系统失败。 [压测与一致性检查](./README.md:358)
+
+> 熔断限流稳定性 呢？有哪些内容
+
+<details><summary>4 previous messages</summary>
+
+> 我会从依赖故障时的实际行为查起，核对仓库里有没有自动熔断，以及超时、拒绝、重试和库存回补分别怎么处理。
+>
+> <details><summary>Ran 4 commands</summary>
+>
+> - Ran ``@'
+> const {execFile} = require('node:child_process');
+> const {promisify} = require('node:util');
+> const run = promisify(execFile);
+> const project = 'D-workspace-dianshangmiaosha';
+> const graph = async (label, pattern, limit) => {
+>   const {stdout} = await run('codebase-memory-mcp',['cli','search_graph',JSON.stringify({project,...(label?{label}:{}),name_pattern:pattern,limit})]);
+>   const parsed = JSON.parse(stdout);
+>   const nodes = parsed.results || parsed.nodes;
+>   return nodes?.length ? nodes.map(x=>`${x.name} | ${x.file_path} | ${x.qualified_name}`).join('\n') : JSON.stringify(parsed);
+> };
+> const rg = args => run('rg',args).then(x=>x.stdout.trim(), e=>e.code===1?'No matches':Promise.reject(e));
+> const jobs = [
+>  ['Failure control symbols', graph(null,'(?i)circuit.?breaker|fallback|resilien|hystrix|sentinel|bulkhead|retry|reconsume|recover|reconcil|compensat|health|exceptionhandler|ratelimiter|aftercompletion|increaseStock|checkLocalTransaction|consumeOnce',28)],
+>  ['Circuit breaker references in tracked content', rg(['-n','-i','熔断|降级|circuit.?breaker|resilience4j|hystrix|@SentinelResource|spring-cloud|failsafe','README.md','pom.xml','application.yml','docker-compose.yml','src','docs','nginx','scripts','-g','*.java','-g','*.xml','-g','*.yml','-g','*.md','-g','*.conf','-g','*.sh'])],
+>  ['Runtime signals and boundaries', rg(['-n','-i','timeout|max[-_]?wait|healthcheck|actuator|micrometer|restart:|limit_req|proxy_next_upstream|max_fails|fail_timeout','pom.xml','application.yml','src/main/resources/application.yml','docker-compose.yml','nginx','scripts','-g','*.xml','-g','*.yml','-g','*.conf','-g','*.sh'])],
+>  ['Worktree status',run('git',['status','--short','--branch']).then(x=>x.stdout.trim())]
+> ];
+> Promise.allSettled(jobs.map(x=>x[1])).then(results=>results.forEach((v,i)=>console.log(`${jobs[i][0]}\n${v.status==='fulfilled'?v.value:String(v.reason)}`)));
+> '@ | node``
+> - Ran ``@'
+> const {execFile} = require('node:child_process');
+> const {promisify} = require('node:util');
+> const fs = require('node:fs/promises');
+> const run = promisify(execFile);
+> const project = 'D-workspace-dianshangmiaosha';
+> const base = 'src/main/java/com/imooc/miaoshaproject/';
+> async function sections(file, ranges) {
+>  const lines = (await fs.readFile(file,'utf8')).split(/\r?\n/);
+>  return ranges.flatMap(([a,b])=>lines.slice(a-1,b).map((s,i)=>`${i+a}: ${s}`)).join('\n');
+> }
+> const jobs = [
+>  ['Order rollback source', sections(base+'service/impl/OrderServiceImpl.java',[[68,72],[96,129],[152,175]])],
+>  ['Transaction decision and check source', sections(base+'mq/MqProducer.java',[[64,106]])],
+>  ['DB stock consume source', sections(base+'service/impl/StockConsumeService.java',[[25,94]])],
+>  ['HTTP exception response source', sections(base+'controller/GlobalExceptionHandler.java',[[18,63]])],
+>  ['Current known limits', sections('README.md',[[389,405]])],
+>  ['Fault test artifacts', run('rg',['-n','离线|复测|故障注入|Tests run|回滚','docs/my-docs/order-rollback-fix-test.md','docs/build-logs/2026-11-22-01-mq-stock-consume-idempotency.md']).then(x=>x.stdout.trim()).then(x=>x.split('\n').slice(0,25).join('\n'))]
+> ];
+> Promise.allSettled(jobs.map(x=>x[1])).then(results=>results.forEach((v,i)=>console.log(`${jobs[i][0]}\n${v.status==='fulfilled'?v.value:String(v.reason)}`)));
+> '@ | node``
+> - Ran ``@'
+> const {execFile}=require('node:child_process');
+> const {promisify}=require('node:util');
+> const fs=require('node:fs/promises');
+> const run=promisify(execFile);
+> const base='src/main/java/com/imooc/miaoshaproject/';
+> const jobList=[
+>  ['Dependency failure behavior',base+'controller/ItemController.java',[[79,115]]],
+>  ['Unified errors',base+'controller/GlobalExceptionHandler.java',[[17,53]]],
+>  ['MQ transaction log decisions',base+'mq/MqProducer.java',[[71,106]]],
+>  ['Consumer commit and retry',base+'mq/MqConsumer.java',[[80,95]]],
+>  ['Consumer dedup transaction',base+'service/impl/StockConsumeService.java',[[36,79]]],
+>  ['README open consistency issues','README.md',[[391,401]]],
+>  ['Current restart / health check','docker-compose.yml',[[19,23],[54,61]]],
+>  ['Recovery story status','docs/narrative/2026-12-05-01-下单结果与库存恢复.md',[[1,5],[107,114]]]
+> ];
+> const jobs=jobList.map(([name,file,ranges])=>[name,fs.readFile(file,'utf8').then(text=>{const lines=text.split(/\r?\n/); return ranges.flatMap(([a,b])=>lines.slice(a-1,b).map((s,i)=>`${a+i}: ${s}`)).join('\n');})]);
+> Promise.allSettled(jobs.map(x=>x[1])).then(results=>results.forEach((v,i)=>console.log(`${jobs[i][0]}\n${v.status==='fulfilled'?v.value:String(v.reason)}`)));
+> '@ | node``
+> - Ran ``@'
+> const {execFile}=require('node:child_process');
+> const {promisify}=require('node:util');
+> const fs=require('node:fs/promises');
+> const run=promisify(execFile);
+> const asText=(file,args)=>run(file,args).then(x=>x.stdout.trim());
+> const read=async (file, first, last)=> (await fs.readFile(file,'utf8')).split(/\r?\n/).slice(first-1,last).map((s,i)=>`${first+i}: ${s}`).join('\n');
+> const jobs=[
+>  ['Project worktree revisions',asText('git',['worktree','list','--porcelain'])],
+>  ['Recent revisions and recovery branch names',asText('git',['log','--all','--decorate=short','--oneline','-17'])],
+>  ['Narrative source reference and validation scope',read('docs/narrative/2026-12-05-01-下单结果与库存恢复.md',115,146)],
+>  ['Recovery / monitoring roadmap scope',asText('rg',['-n','自动对账|死信|Actuator/Micrometer|故障注入|积压','docs/roadmap/roadmap-v2.md']).then(x=>x.split('\n').slice(0,25).join('\n'))],
+>  ['Verification evidence lines',asText('rg',['-n','100 次|真实 Broker|7 个真实|5 项|5项','docs/build-logs/2026-11-22-01-mq-stock-consume-idempotency.md','docs/my-docs/order-rollback-fix-test.md'])]
+> ];
+> Promise.allSettled(jobs.map(x=>x[1])).then(results=>results.forEach((v,i)=>console.log(`${jobs[i][0]}\n${v.status==='fulfilled'?v.value:String(v.reason)}`)));
+> '@ | node``
+>
+> </details>
+>
+> Git 历史确认，当前 `master` 已回退下单请求幂等和库存自动恢复的改动。复盘文档还在，现版保留的是 MQ 消费去重和事务回滚后的 Redis 回补。
+>
+> <details><summary>Ran 2 commands</summary>
+>
+> - Ran ``@'
+> const {execFile}=require('node:child_process');
+> const {promisify}=require('node:util');
+> const run=promisify(execFile);
+> const cmd=(exe,args)=>run(exe,args).then(x=>x.stdout.trim());
+> const jobs=[
+>  ['Reverted feature files',cmd('git',['show','--format=%h %s','--name-status','614f1c1','--','src/main/java/com/imooc/miaoshaproject/controller/OrderController.java','src/main/java/com/imooc/miaoshaproject/service/impl/StockRecoveryService.java','src/main/resources/redis/stock-reservation.lua','sql/upgrade-002-order-request-id.sql','docs/build-logs/2026-12-05-01-order-mq-recovery.md'])],
+>  ['Commit and failure paths',cmd('rg',['-n','@Transactional|consumeOnce\(|UNKNOW|ROLLBACK_MESSAGE|RECONSUME_LATER|future\.get\(','src/main/java/com/imooc/miaoshaproject/mq/MqProducer.java','src/main/java/com/imooc/miaoshaproject/mq/MqConsumer.java','src/main/java/com/imooc/miaoshaproject/service/impl/StockConsumeService.java','src/main/java/com/imooc/miaoshaproject/controller/OrderController.java'])],
+>  ['Read-cache circuit breaker discussion and rollback tests',cmd('rg',['-n','Redis 故障时当前读取代码|修复后总计|真实MySQL、Redis和MQ故障复测','docs/backup/multi-level-cache-interview.md','docs/my-docs/order-rollback-fix-test.md'])]
+> ];
+> Promise.allSettled(jobs.map(x=>x[1])).then(results=>results.forEach((v,i)=>console.log(`${jobs[i][0]}\n${v.status==='fulfilled'?v.value:String(v.reason)}`)));
+> '@ | node``
+> - Ran ``@'
+> const {execFile}=require('node:child_process');
+> const {promisify}=require('node:util');
+> const run=promisify(execFile);
+> const jroot='src/main/java/com/imooc/miaoshaproject/';
+> const jobs=[
+>  ['Commit and failure paths',['-n','@Transactional|consumeOnce|UNKNOW|ROLLBACK_MESSAGE|RECONSUME_LATER|future[.]get',...['mq/MqProducer.java','mq/MqConsumer.java','service/impl/StockConsumeService.java','controller/OrderController.java'].map(p=>jroot+p)]],
+>  ['Stability roadmap evidence',['-n','可观测性、限流与性能工程|可配置参数|Actuator/Micrometer|完整恢复作为增强','docs/roadmap/roadmap-v2.md','docs/roadmap/roadmap.md']]
+> ];
+> Promise.allSettled(jobs.map(([,args])=>run('rg',args))).then(results=>results.forEach((v,i)=>console.log(`${jobs[i][0]}\n${v.status==='fulfilled'?v.value.stdout.trim():String(v.reason)}`)));
+> '@ | node``
+>
+> </details>
+</details>
+
+以当前 `master`（`614f1c1`）为准，项目已实现**入口限流、过载快拒和部分交易故障恢复**。依赖级熔断还停留在文档讨论中。比如商品详情在本地缓存未命中后，Redis 查不到数据才会回源 MySQL。Redis 访问抛异常时，接口走统一错误响应。 [商品详情实现](./src/main/java/com/imooc/miaoshaproject/controller/ItemController.java:79) · [熔断与降级讨论](./docs/backup/multi-level-cache-interview.md:210)
+
+| 稳定性机制 | 当前实现与边界 |
+|---|---|
+| **限流与过载快拒** | 活动大闸控制令牌发放总量，下单入口用 Guava 按**每实例每秒 5 个许可**放行。线程池有 **20 个工作线程和 100 个等待位置**，拿不到许可或队列满都会返回业务码 `30003`。已入队的请求通过 `Future.get()` 等待，调用处未设等待上限。 [准入链路](./README.md:72) · [队列等待与拒绝](./src/main/java/com/imooc/miaoshaproject/controller/OrderController.java:208) |
+| **订单回滚与 Redis 回补** | 下单事务覆盖受检业务异常。Redis 预扣后，如果 MySQL 事务明确回滚，回调最多尝试 **3 次**回补。全部失败时记录库存流水号供核查。补偿幂等、进程崩溃后的恢复和自动对账仍是缺口。 [回滚与回补实现](./src/main/java/com/imooc/miaoshaproject/service/impl/OrderServiceImpl.java:96) · [当前恢复边界](./README.md:389) |
+| **MQ 事务回查** | Broker 回查时读取 `stock_log`。状态 `2` 提交消息，`3` 回滚消息，`1` 继续待确认。运行时异常可能留下状态 `1`，这一路径仍有待完善。 [Producer 回查](./src/main/java/com/imooc/miaoshaproject/mq/MqProducer.java:88) · [异常场景记录](./docs/my-docs/order-rollback-fix-test.md:149) |
+| **MQ 重试与消费幂等** | 消费失败会请求 RocketMQ 重投。消费记录和 MySQL 扣库在同一事务内提交，以库存流水号唯一键防止重复扣库。仓库记录了真实 MySQL 上同一流水顺序重放和并发重放各 **100 次**，两组都只扣了一次。 [消费事务](./src/main/java/com/imooc/miaoshaproject/service/impl/StockConsumeService.java:29) · [验证记录](./docs/build-logs/2026-11-22-01-mq-stock-consume-idempotency.md:74) |
+| **部署层保护** | Compose 配置了 MySQL 健康检查与 App、MySQL 容器重启策略。跨实例共享限流配额、MQ 积压及业务指标监控列在 Roadmap S5。 [Compose 配置](./docker-compose.yml:55) · [Roadmap S5](./docs/roadmap/roadmap-v2.md:265) |
+
+订单恢复复盘里还写了**按请求号找回订单、请求幂等和自动库存恢复**。这些改动已被当前 `master` 的 `614f1c1` 回退，复盘记录的是历史实现。 [订单与库存恢复复盘](./docs/narrative/2026-12-05-01-下单结果与库存恢复.md:109)
+
+> 高并发流量怎么打住、熔断限流稳定性、流量治理，这些是不是都是差不多的内容？
+
+**重合很大，可以共用一套项目素材。**「流量治理」是总题，「高并发流量怎么打住」聚焦流量高峰，「熔断限流稳定性」会继续追问过载或依赖故障时系统怎么处理。
+
+| 问法 | 在这个秒杀项目里的侧重点 |
+|---|---|
+| **流量治理** | 请求从入口到后端怎么分流、放行、排队和拒绝。可以讲 Nginx 分流、多级缓存分担读压力，以及下单链路的分层准入。 |
+| **高并发流量怎么打住** | 流量突然涌入时，每一层挡住什么。活动大闸管**令牌发放总量**，Guava 管**单实例下单速率**，售罄标记提前拒绝，有界队列管**并发和积压**。 |
+| **熔断限流稳定性** | 队列满、依赖报错、消息重投时，系统怎么拒绝、失败和恢复。项目里能讲队列满快拒、订单回滚后的 Redis 回补，以及 MQ 回查、重试和消费幂等。 |
+
+**限流按速率或配额决定放进多少请求，熔断根据下游的失败或超时决定是否暂时停止调用。** 当前项目已实现入口限流，依赖级熔断仍在文档讨论中。整理面试材料时，可以用一条秒杀链路讲清**流量怎么挡**，再用回滚和 MQ 重投的场景讲清**出故障后怎么恢复**。
+
+> 就是说可以统称为流量治理
+
+可以，作为面试主题，统称 **「秒杀流量治理」** 就行。如果还要重点讲订单回滚、库存回补和 MQ 重试，用 **「秒杀流量治理与交易稳定性」** 更贴切。
+
+> 流量治理面试中怎么讲
+
+<details><summary>2 previous messages</summary>
+
+> 用「100 件库存」举例，能把大闸发多少资格、限流每秒放多少请求这两件事讲清楚。
+>
+> <details><summary>Ran a command</summary>
+>
+> - Ran ``@'
+> const fs = require('node:fs/promises');
+> const reads = [
+>  ['docs/reference/hmdp-plus-comparison.md', [[5,28]]],
+>  ['README.md', [[72,90],[358,369]]],
+>  ['docs/reference/秒杀项目面试问题与简历修改建议.md', [[9,14],[26,30]]],
+>  ['docs/backup/第九十章-流量削峰防刷限流代码改动详解.md', [[262,281]]]
+> ];
+> Promise.allSettled(reads.map(async ([file, ranges]) => {
+>  const lines = (await fs.readFile(file, 'utf8')).split(/\r?\n/);
+>  return ranges.flatMap(([a,b]) => lines.slice(a-1,b).map((s,i) => `${a+i}: ${s}`)).join('\n');
+> })).then(results => results.forEach((r,i) => console.log(`${reads[i][0]}\n${r.status === 'fulfilled' ? r.value : String(r.reason)}`)));
+> '@ | node``
+>
+> </details>
+</details>
+
+### 面试口述（约 1 分钟）
+
+> 秒杀开抢时，大量请求会集中到同一个商品。我把流程拆成先领购买资格，再提交订单，让超出处理能力的请求尽早返回。
+>
+> 比如活动有 100 件库存，发布时就在 Redis 里给 500 次发令牌的额度。每发一次扣一个额度，给领了资格后放弃购买的情况留出余量。但这 500 个资格可能在同一时间被拿来下单，所以我在下单入口、查 Redis 之前先做 Guava 限流。当前代码每个实例每秒发 5 个许可，拿不到就直接返回。通过限流后，再校验登录和秒杀令牌，发现售罄就提前拒绝。
+>
+> 即使放行速率固定，数据库一慢，任务也会积压。所以我用 20 个工作线程、100 个等待位置来限制积压，队列满了就拒绝。真正执行下单时，由 Redis Lua 原子判断和扣减库存。接口返回成功时，订单已经提交，MySQL 库存由 RocketMQ 消费者随后同步。
+
+### 常见追问
+
+- **两台机器怎么限流？** Redis 大闸的发放额度由实例共享，Guava 的速率配额由各实例独立维护。跨实例共享下单速率配额是后续方案。
+- **下游变慢或挂了，有熔断吗？** 当前能在队列满时快速拒绝。已经入队的 HTTP 请求通过 `Future.get()` 等结果，调用处没有设置等待上限，依赖级熔断尚未实现。
+- **怎么证明流量挡住了？** 压测按 JSON 业务结果分别统计成功、限流、售罄和系统失败，再看 P99。等 MQ 消费完成后，按成功订单的购买件数核对 Redis 和 MySQL 库存。仓库里的 1,200 QPS 来自历史报告，当前版本待复测。 [压测与一致性检查](./README.md:358)
+
+> 当前流量治理，还有什么可以优化的地方？
+
+<details><summary>2 previous messages</summary>
+
+> 我会按“已经在当前代码生效、能直接改善、需要先补证据”三层核对，重点看限流维度、队列等待、依赖故障、缓存回源和多实例一致性。
+>
+> <details><summary>Ran 13 commands</summary>
+>
+> - Ran ``@'
+> const {execFile} = require('node:child_process');
+> const {promisify} = require('node:util');
+> const fs = require('node:fs/promises');
+> const run = promisify(execFile);
+> const project = 'D-workspace-dianshangmiaosha';
+> const root = 'src/main/java/com/imooc/miaoshaproject/';
+> const graph = async (tool, args) => {
+>   const {stdout} = await run('codebase-memory-mcp', ['cli', tool, JSON.stringify({project, ...args})]);
+>   return stdout.trim();
+> };
+> const read = async (file, ranges) => {
+>   const lines = (await fs.readFile(file, 'utf8')).split(/\r?\n/);
+>   return ranges.flatMap(([a,b]) => lines.slice(a - 1, b).map((s,i) => `${a+i}: ${s}`)).join('\n');
+> };
+> const rg = async (args) => {
+>   try { return (await run('rg', args)).stdout.trim(); }
+>   catch (e) { if (e.code === 1) return 'No matches'; throw e; }
+> };
+> const jobs = [
+>   ['Architecture', graph('get_architecture', {aspects:['all']} )],
+>   ['Traffic symbols', graph('search_graph', {label:'Method', name_pattern:'(?i)createOrder|generatetoken|generateSecondKillToken|publishPromo|getItem|decreaseStock|increaseStock|transactionAsyncReduceStock|consumeOnce', limit:40})],
+>   ['Order controller', graph('get_code_snippet', {qualified_name:`${project}.src.main.java.com.imooc.miaoshaproject.controller.OrderController.OrderController.createOrder`})],
+>   ['Promo gate', graph('get_code_snippet', {qualified_name:`${project}.src.main.java.com.imooc.miaoshaproject.service.impl.PromoServiceImpl.PromoServiceImpl.generateSecondKillToken`})],
+>   ['Read path source', read(root+'controller/ItemController.java', [[79,115]])],
+>   ['Cache implementation', read(root+'service/impl/CacheServiceImpl.java', [[1,48]])],
+>   ['Nginx and dependencies', Promise.allSettled([
+>     read('nginx/nginx.conf', [[1,30]]),
+>     read('nginx/nginx-scale.conf', [[1,30]]),
+>     read('pom.xml', [[1,220]])
+>   ]).then(xs => xs.map(x => x.status === 'fulfilled' ? x.value : String(x.reason)).join('\n---\n'))],
+>   ['Current docs and roadmap', Promise.allSettled([
+>     rg(['-n','限流|熔断|降级|回源|缓存击穿|缓存雪崩|线程池|排队|多实例|分布式限流|Actuator|Micrometer|监控|回补','README.md','docs/roadmap/roadmap-v2.md','docs/my-docs','docs/reference','docs/backup','-g','*.md']),
+>     read('README.md', [[72,90],[316,330],[389,405]]),
+>     read('docs/roadmap/roadmap-v2.md', [[265,275],[296,305]])
+>   ]).then(xs => xs.map(x => x.status === 'fulfilled' ? x.value : String(x.reason)).join('\n---\n'))],
+>   ['Worktree', run('git',['status','--short','--branch']).then(x=>x.stdout.trim())]
+> ];
+> Promise.allSettled(jobs.map(x=>x[1])).then(results => results.forEach((v,i) => {
+>   const out = v.status === 'fulfilled' ? v.value : String(v.reason);
+>   console.log(`=== ${jobs[i][0]} ===\n${out}`);
+> }));
+> '@ | node``
+> - Ran `rg -n -i 'limit_req|limit_conn|timeout|circuit|breaker|fallback|resilien|hystrix|sentinel|actuator|micrometer|retry|reconsume|healthcheck|proxy_next_upstream|max_fails|fail_timeout|Future.get|tryAcquire|LinkedBlockingQueue|AbortPolicy|RateLimiter.create|promo_door_count|promo_item_stock_invalid' pom.xml src/main/java src/main/resources nginx docker-compose.yml README.md docs/roadmap/roadmap-v2.md -g '*.java' -g '*.xml' -g '*.yml' -g '*.conf' -g '*.md'`
+> - Ran `git diff --stat; git diff -- src/main/java/com/imooc/miaoshaproject/controller/OrderController.java src/main/java/com/imooc/miaoshaproject/mq/MqProducer.java src/main/java/com/imooc/miaoshaproject/service/impl/OrderServiceImpl.java src/main/java/com/imooc/miaoshaproject/response/CommonReturnType.java`
+> - Ran `$files = @('src/main/java/com/imooc/miaoshaproject/controller/OrderController.java','src/main/java/com/imooc/miaoshaproject/mq/MqProducer.java','src/main/java/com/imooc/miaoshaproject/service/impl/OrderServiceImpl.java','src/main/java/com/imooc/miaoshaproject/response/CommonReturnType.java'); foreach ($file in $files) { "=== $file ==="; $lines = Get-Content -LiteralPath $file -Encoding UTF8; $max = $lines.Count; $start=1; $end=[Math]::Min($max,280); for ($i=$start; $i -le $end; $i++) { if ($file -like '*OrderController*' -and (($i -le 95) -or ($i -ge 145 -and $i -le 285))) { "{0}: {1}" -f $i,$lines[$i-1] } elseif ($file -like '*MqProducer*' -and (($i -le 160))) { "{0}: {1}" -f $i,$lines[$i-1] } elseif ($file -like '*OrderServiceImpl*' -and (($i -le 215))) { "{0}: {1}" -f $i,$lines[$i-1] } elseif ($file -like '*CommonReturnType*' -and ($i -le 120)) { "{0}: {1}" -f $i,$lines[$i-1] } } }`
+> - Ran `$file='src/main/java/com/imooc/miaoshaproject/controller/OrderController.java'; $lines=Get-Content -LiteralPath $file -Encoding UTF8; for($i=161;$i -le [Math]::Min($lines.Count,295);$i++){ '{0}: {1}' -f $i,$lines[$i-1] }`
+> - Ran `$file='src/main/java/com/imooc/miaoshaproject/mq/MqProducer.java'; $lines=Get-Content -LiteralPath $file -Encoding UTF8; for($i=1;$i -le [Math]::Min($lines.Count,190);$i++){ '{0}: {1}' -f $i,$lines[$i-1] }`
+> - Ran `$files=@('src/main/java/com/imooc/miaoshaproject/service/impl/StockConsumeService.java','src/main/java/com/imooc/miaoshaproject/mq/MqConsumer.java','src/main/java/com/imooc/miaoshaproject/service/impl/ItemServiceImpl.java','src/main/java/com/imooc/miaoshaproject/service/impl/PromoServiceImpl.java','src/main/resources/application.yml','nginx/nginx.conf','nginx/nginx-scale.conf'); foreach($file in $files){"=== $file ==="; $lines=Get-Content -LiteralPath $file -Encoding UTF8; $ranges = if($file -like '*StockConsumeService*'){@(@(1,[Math]::Min($lines.Count,130)))} elseif($file -like '*MqConsumer*'){@(@(1,[Math]::Min($lines.Count,125)))} elseif($file -like '*ItemServiceImpl*'){@(@(50,125),@(180,265))} elseif($file -like '*PromoServiceImpl*'){@(@(35,145))} elseif($file -like '*application.yml*'){@(@(30,65))} else {@(@(1,[Math]::Min($lines.Count,40)))}; foreach($range in $ranges){for($i=$range[0];$i -le [Math]::Min($range[1],$lines.Count);$i++){ '{0}: {1}' -f $i,$lines[$i-1] }} }`
+> - Ran ``@'
+> const fs=require('node:fs/promises');
+> const files=[
+>  ['GlobalExceptionHandler.java','src/main/java/com/imooc/miaoshaproject/controller/GlobalExceptionHandler.java',1,70],
+>  ['PromoServiceImpl.java','src/main/java/com/imooc/miaoshaproject/service/impl/PromoServiceImpl.java',35,145],
+>  ['ItemController.java','src/main/java/com/imooc/miaoshaproject/controller/ItemController.java',79,116],
+>  ['CacheServiceImpl.java','src/main/java/com/imooc/miaoshaproject/service/impl/CacheServiceImpl.java',1,52],
+>  ['application.yml','src/main/resources/application.yml',30,65],
+>  ['WebServerConfiguration.java','src/main/java/com/imooc/miaoshaproject/config/WebServerConfiguration.java',1,70]
+> ];
+> Promise.allSettled(files.map(async ([name,file,a,b])=>{const lines=(await fs.readFile(file,'utf8')).split(/\r?\n/);return {name,text:lines.slice(a-1,b).map((s,i)=>`${a+i}: ${s}`).join('\n')}})).then(rs=>rs.forEach(r=>console.log(`=== ${r.status==='fulfilled'?r.value.name:'error'} ===\n${r.status==='fulfilled'?r.value.text:r.reason}`)));
+> '@ | node``
+> - Ran ``@'
+> const fs=require('node:fs/promises');
+> const files=[
+>  ['MqConsumer.java','src/main/java/com/imooc/miaoshaproject/mq/MqConsumer.java',55,105],
+>  ['StockConsumeService.java','src/main/java/com/imooc/miaoshaproject/service/impl/StockConsumeService.java',1,90],
+>  ['nginx.conf','nginx/nginx.conf',1,40],
+>  ['nginx-scale.conf','nginx/nginx-scale.conf',1,40],
+>  ['pom.xml','pom.xml',1,190]
+> ];
+> Promise.allSettled(files.map(async ([name,file,a,b])=>{const lines=(await fs.readFile(file,'utf8')).split(/\r?\n/);return {name,text:lines.slice(a-1,b).map((s,i)=>`${a+i}: ${s}`).join('\n')}})).then(rs=>rs.forEach(r=>console.log(`=== ${r.status==='fulfilled'?r.value.name:'error'} ===\n${r.status==='fulfilled'?r.value.text:r.reason}`)));
+> '@ | node``
+> - Ran ``@'
+> const {execFile}=require('node:child_process'); const {promisify}=require('node:util'); const run=promisify(execFile);
+> const jobs=[
+>  ['Current config and docs gaps',['-n','固定 5|Future.get|无明确|未实现|没有.*熔断|没有.*降级|没有.*监控|一人一单|令牌.*消费|分布式限流|空值缓存|热点|回源保护|补偿幂等|自动对账','README.md','docs/roadmap/roadmap-v2.md','docs/backup/multi-level-cache-interview.md','docs/reference/秒杀项目面试问题与简历修改建议.md']],
+>  ['Current queue and response symbols',['-n','RATELIMIT|UNKNOWN_ERROR|pending|Future|tryAcquire|executorService','src/main/java/com/imooc/miaoshaproject/controller','src/main/java/com/imooc/miaoshaproject/error','src/main/java/com/imooc/miaoshaproject/response']]
+> ];
+> Promise.allSettled(jobs.map(([,args])=>run('rg',args))).then(rs=>rs.forEach((r,i)=>console.log(`=== ${jobs[i][0]} ===\n${r.status==='fulfilled'?r.value.stdout.trim():String(r.reason)}`)));
+> '@ | node``
+> - Ran `$file='src/main/java/com/imooc/miaoshaproject/config/RedisConfig.java'; $lines=Get-Content -LiteralPath $file -Encoding UTF8; for($i=1;$i -le $lines.Count;$i++){ '{0}: {1}' -f $i,$lines[$i-1] }`
+> - Ran `$lines=Get-Content -LiteralPath 'src/main/resources/application.yml' -Encoding UTF8; for($i=1;$i -le [Math]::Min(35,$lines.Count);$i++){ '{0}: {1}' -f $i,$lines[$i-1] }`
+> - Ran `$file='src/main/java/com/imooc/miaoshaproject/controller/OrderController.java'; $lines=Get-Content -LiteralPath $file -Encoding UTF8; for($i=90;$i -le 148;$i++){ '{0}: {1}' -f $i,$lines[$i-1] }`
+>
+> </details>
+</details>
+
+有。当前项目已经具备验证码、大闸、单实例限流、售罄快拒、有界队列、Lua 扣库存和 MQ 重试，下一步重点在于把这些机制做成**可配置、可观测、可恢复的分层流量治理**。
+
+我按当前工作区源码分析，工作区里还存在未提交的事务状态对齐改动，本次没有修改文件。
+
+## 当前最值得优化的地方
+
+| 优先级 | 优化方向 | 当前问题 | 建议 |
+|---|---|---|---|
+| P0 | 令牌申请入口限流 | `/generatetoken` 只有登录和可选验证码校验，没有用户或 IP 维度限流。每次申请都会查询活动，并扣减大闸。 [令牌入口](./src/main/java/com/imooc/miaoshaproject/controller/OrderController.java:114) | 增加用户、IP、活动维度的申请频率限制。相同用户已有有效令牌时直接复用，避免重复扣大闸。 |
+| P0 | 大闸操作原子化 | 当前先 `INCR -1`，再写令牌和设置过期时间。写令牌失败时，大闸额度可能已经消耗。大闸计数还可能因为拒绝请求继续变成负数。 [大闸实现](./src/main/java/com/imooc/miaoshaproject/service/impl/PromoServiceImpl.java:77) | 使用 Lua 一次完成“检查额度、扣减、写令牌、设置 TTL”。明确额度不足、重复申请和 Redis 异常时的处理结果。 |
+| P0 | 队列等待超时 | 当前线程池有 20 个工作线程和 100 个等待位置，但 HTTP 线程调用 `Future.get()` 时没有超时。Redis 或 MQ 变慢时，请求线程可能长期占用。 [队列处理](./src/main/java/com/imooc/miaoshaproject/controller/OrderController.java:217) | 增加最大等待时间，超时返回明确的繁忙或待确认结果。长期方案是提交后立即返回 `requestId`，通过查询接口获取结果。当前 `pending` 只覆盖 MQ 事务结果未知，尚未覆盖队列等待超时。 [待确认响应](./src/main/java/com/imooc/miaoshaproject/controller/OrderController.java:256) |
+| P1 | 单实例限流升级为分层限流 | Guava `RateLimiter.create(5)` 只限制当前 JVM。双实例部署时，整体放行能力会接近每实例额度之和。 [单实例限流](./src/main/java/com/imooc/miaoshaproject/controller/OrderController.java:168) | 保留本地限流保护单个实例，再增加 Redis Lua 令牌桶或滑动窗口控制活动级全局配额。入口层增加用户或 IP 维度限制。 |
+| P1 | Nginx 增加边缘保护 | 当前 Nginx 主要负责静态资源和反向代理，没有配置请求速率、连接数、代理连接超时和故障转移参数。 [Nginx 配置](./nginx/nginx.conf:1) | 对 `/order/generatetoken` 和 `/order/createorder` 增加 `limit_req`、`limit_conn`、连接超时和失败节点处理。Nginx 限制用于挡住明显异常流量，应用内部限流仍然保留。 |
+| P1 | Redis 和 MQ 依赖隔离 | 当前配置没有体现明确的 Redis 超时和熔断策略。Redis 异常时，读链路可能直接抛错。MQ 事务发送异常会返回 `pending`，但工作线程仍然要等待客户端调用结束。 [Redis 配置](./src/main/java/com/imooc/miaoshaproject/config/RedisConfig.java:21) · [MQ 发送](./src/main/java/com/imooc/miaoshaproject/mq/MqProducer.java:93) | 设置连接和读取超时，增加依赖失败计数和短路机制。秒杀核心链路应快速失败并保护数据库，商品浏览链路可以使用短时间本地旧缓存。 |
+| P1 | 防止缓存击穿和回源洪峰 | 商品详情当前是 Caffeine → Redis → MySQL，缓存未命中时没有按 Key 合并并发回源，也没有空值缓存。 [商品读取](./src/main/java/com/imooc/miaoshaproject/controller/ItemController.java:99) | 增加热点 Key 的单飞重建、短 TTL 空值缓存、带随机抖动的 TTL、活动预热和本地旧值降级。Caffeine 当前最多保存 100 个 Key，应通过命中率和淘汰率决定容量。 [本地缓存](./src/main/java/com/imooc/miaoshaproject/service/impl/CacheServiceImpl.java:23) |
+| P1 | 请求和令牌幂等 | 当前秒杀令牌下单后不会消费，同一个令牌可以重复使用。项目也还没有完整的一人一单约束。 | 引入客户端 `requestId`，以用户和请求号做唯一约束。令牌消费与请求流水关联，并用 Redis Lua 原子校验和消费。数据库唯一约束作为最终裁决。 |
+| P2 | 区分拒绝类型 | 当前限流拒绝和线程池队列满都使用 `RATELIMIT(30003)`。业务异常统一返回 HTTP 200，异常处理器还会对每次异常执行 `printStackTrace()`。 [异常处理](./src/main/java/com/imooc/miaoshaproject/controller/GlobalExceptionHandler.java:20) | 分开统计速率拒绝、队列拒绝、售罄、依赖故障和业务失败。可以逐步增加 HTTP 429、503 和 `Retry-After`，同时保留现有 JSON 字段兼容前端。关闭高频业务拒绝的完整堆栈打印，避免日志 IO 反过来放大故障。 |
+| P2 | 增加稳定性指标 | 当前没有看到完整的限流、队列、依赖和 MQ 指标。 | 增加令牌申请量、限流量、售罄量、队列深度、队列等待时间、执行耗时、Redis 错误率、MQ pending、消费重试、MQ lag、成功订单 TPS 和 P95/P99。Roadmap 已经列出 Actuator、Micrometer 和双实例全局限流验收。 [Roadmap S5](./docs/roadmap/roadmap-v2.md:265) |
+
+## 建议的实施顺序
+
+### 第一阶段
+
+先做小改动，直接降低当前风险。
+
+- 把 `5 QPS` 改为配置项。
+- 给 `/generatetoken` 增加用户和 IP 维度限流。
+- 用 Lua 合并大闸扣减和令牌写入。
+- 给 `Future.get()` 增加等待上限。
+- 区分限流拒绝和队列满拒绝。
+- 去掉业务拒绝场景的高频堆栈打印。
+
+### 第二阶段
+
+补齐多实例和依赖稳定性。
+
+- 增加 Redis 全局限流。
+- 增加 Nginx 入口限流和连接保护。
+- 为 Redis、MQ、数据库访问补充超时和失败指标。
+- 增加缓存击穿保护和热点预热。
+- 给 MQ 重试、积压和死信增加监控。
+
+### 第三阶段
+
+把请求生命周期做完整。
+
+- 使用 `requestId` 处理重试。
+- 实现一次性令牌消费。
+- 增加一人一单约束。
+- 将下单提交改成真正的异步结果查询。
+- 让队列超时、MQ 事务未知和客户端重试都能关联到同一笔订单流水。
+
+## 验收时重点看这些指标
+
+- 两个应用实例下，整体放行量是否仍符合预设全局配额。
+- Redis 变慢时，接口是否在有限时间内快速返回。
+- 队列满时，Tomcat 请求线程是否继续增长。
+- 限流、队列拒绝、售罄和系统失败是否能分别统计。
+- 同一个 `requestId` 重试后是否只产生一笔订单。
+- MQ 重试结束后，订单、Redis 库存和 MySQL 库存是否收敛。
+- 成功订单 TPS、P99 和消息收敛时间是否优于单纯的 HTTP QPS。
+
+面试中可以把优化后的流量治理讲成四层。**入口层挡异常请求，资格层限制进入总量，应用层限制速率和并发，依赖层负责超时、短路和恢复。** 当前项目已经完成前三层的基础版本，主要缺口集中在令牌申请保护、队列超时、全局限流、依赖熔断和可观测性。
+
+> 我需要筛选出高价值点进行实际优化
+
+<details><summary>2 previous messages</summary>
+
+> 我会按“是否直接影响秒杀主链路、能否在当前项目落地、能否用压测和故障实验证明收益”筛选，给出少量高价值项并排除暂时不值得做的扩展。
+>
+> <details><summary>Ran a command</summary>
+>
+> - Ran `Get-Content -LiteralPath 'C:/Users/xiong/.codex/skills/my-value-context/SKILL.md' -Encoding UTF8`
+>
+> </details>
+</details>
+
+可以筛掉一部分。按**影响主链路、改动可控、能够用实验证明收益**三个标准，当前项目建议重点保留三项，其他内容暂缓。
+
+## 优先做的三项
+
+| 排名 | 优化项目 | 价值判断 | 当前依据 |
+|---|---|---|---|
+| 1 | **队列真正背压和请求结果追踪** | 最高 | 直接决定下游变慢时是否拖垮 Tomcat 和客户端 |
+| 2 | **令牌大闸原子化和重复请求治理** | 很高 | 直接减少无效流量、额度浪费和重复下单 |
+| 3 | **多实例全局限流** | 很高 | 当前单实例限流在双实例部署后会放大整体流量 |
+
+### 第一项 队列真正背压
+
+当前已经有 20 个工作线程和 100 个等待位置，但 HTTP 线程会无限等待 `Future.get()`。Redis 或 MQ 变慢时，请求线程仍然会持续占用，客户端还可能因为超时重复提交。 [当前队列实现](./src/main/java/com/imooc/miaoshaproject/controller/OrderController.java:217)
+
+建议作为一个完整改造来做。
+
+- 引入稳定的 `requestId`
+- 在进入线程池前创建并保存 `stockLog`
+- 队列满时明确标记请求被拒绝
+- `Future.get()` 增加等待上限
+- 超时返回 `pending` 和 `requestId`
+- 增加结果查询接口
+- 相同 `requestId` 重试时返回原结果
+
+这里不能只单独把 `Future.get()` 改成超时。如果任务已经在后台继续执行，客户端再次提交却没有幂等标识，可能产生重复订单。
+
+当前代码已经有 `pending` 响应，但它主要用于 MQ 事务结果未知，还没有形成完整的请求查询闭环。 [pending 响应](./src/main/java/com/imooc/miaoshaproject/controller/OrderController.java:256) · [MQ 未知结果](./src/main/java/com/imooc/miaoshaproject/mq/MqProducer.java:93)
+
+验证方式可以注入 Redis 或 MQ 延迟，观察以下结果。
+
+- Tomcat 请求线程数量是否稳定
+- P99 是否有上界
+- 队列满和等待超时能否分别统计
+- 客户端重试是否只产生一笔订单
+- MQ 最终收敛后订单和库存是否一致
+
+### 第二项 令牌大闸原子化和重复请求治理
+
+当前令牌申请入口没有单独的用户或 IP 限流。大闸先执行 `INCR -1`，随后才写入令牌和设置 TTL。中间任何一步失败，都可能出现额度已经扣掉但令牌没有成功发出的情况。 [令牌申请入口](./src/main/java/com/imooc/miaoshaproject/controller/OrderController.java:114) · [大闸扣减](./src/main/java/com/imooc/miaoshaproject/service/impl/PromoServiceImpl.java:77)
+
+另外，当前令牌在下单后不会消费，同一个令牌可以重复使用。重复申请还会覆盖旧令牌并再次消耗大闸额度。
+
+建议集中解决四件事。
+
+- 按用户、IP、活动限制令牌申请频率
+- 相同用户已有有效令牌时直接复用
+- 使用 Lua 原子完成额度检查、扣减、令牌写入和过期设置
+- 将令牌消费和 `requestId` 绑定
+
+验证方式是并发提交同一用户的重复申请，检查以下结果。
+
+- 大闸不会被重复申请异常消耗
+- 令牌写入失败时额度可以保持正确
+- 同一用户不会获得无限有效申请机会
+- 同一令牌不能创建多笔有效订单
+
+这项改造的投入比引入完整熔断框架小，面试中也能清楚证明“总量控制”和“重复流量治理”是怎么落地的。
+
+### 第三项 多实例全局限流
+
+当前 `RateLimiter.create(5)` 是 JVM 本地限流。两台实例各自放行 5 QPS 时，整体放行量会接近 10 QPS。当前 Nginx 双实例配置只负责转发，没有全局配额控制。 [单实例限流](./src/main/java/com/imooc/miaoshaproject/controller/OrderController.java:168) · [双实例代理](./nginx/nginx-scale.conf:1)
+
+建议采用两层限流。
+
+- Redis Lua 令牌桶控制活动级全局配额
+- Guava 限流继续保护单个实例
+- Nginx 对 IP 和连接数做边缘保护
+- 令牌申请和正式下单使用不同配额
+
+验证方式是启动两个实例，用相同活动和相同压测参数测试。
+
+- 两个实例合计成功放行量是否符合全局配额
+- 某个实例变慢时，另一个实例是否仍能正常拒绝或放行
+- Redis 限流脚本的耗时是否成为新的瓶颈
+- 限流拒绝率和业务成功量是否能分别统计
+
+## 应该一起补的小改动
+
+这些改动单独看不算完整项目，但投入小，收益直接。
+
+- 把固定的 `5 QPS` 改成配置项
+- 区分 RateLimiter 拒绝和线程池队列满
+- 给拒绝响应增加明确的 HTTP 429 或 503 语义
+- 对客户端返回 `Retry-After`
+- 业务拒绝时停止打印完整堆栈
+- 增加限流次数、队列深度、队列等待时间、Redis 错误和 MQ pending 指标
+
+当前全局异常处理器会对每次异常执行 `printStackTrace()`。当限流或队列拒绝量很大时，日志输出会额外消耗 CPU 和 IO。 [统一异常处理](./src/main/java/com/imooc/miaoshaproject/controller/GlobalExceptionHandler.java:20)
+
+## 暂时不作为第一批优化
+
+这些方向有价值，但当前证据不足，优先级低于上面三项。
+
+| 方向 | 暂缓原因 |
+|---|---|
+| Sentinel、Hystrix 或完整熔断框架 | 当前项目缺少依赖级超时、指标和故障基线，直接引入框架会增加复杂度 |
+| 随意扩大 Caffeine 容量 | 当前还没有缓存命中率、淘汰率和热点 Key 数据 |
+| 布隆过滤器 | 当前主要问题是热点回源和缓存重建保护，先验证是否存在明显穿透 |
+| 调整 Tomcat keep-alive | 对秒杀主链路的直接收益低于队列超时和入口限流 |
+| 继续调整线程池到更大规模 | 队列变大只能延后拒绝，可能放大等待和线程占用 |
+| MQ 消费者复杂恢复机制 | 属于交易可靠性和库存恢复主线，可以在流量入口稳定后继续做 |
+
+## 最终筛选结论
+
+如果只能选一个，选：
+
+**请求幂等 + 队列超时 + `pending` 查询。**
+
+如果能做两项，再加：
+
+**令牌大闸原子化 + 重复申请治理。**
+
+如果要体现双实例和分布式能力，再做：
+
+**Redis 全局限流 + 本地限流 + Nginx 边缘保护。**
+
+这三项能分别证明系统具备**过载保护、无效流量削减和多实例流量控制**。当前工作区已有的事务状态对齐改动可以继续保留，它改善了 MQ 结果语义，但本身还没有解决队列等待和入口流量重复问题。
+
+> 三项内容，大白话介绍一下，讲 清楚当前是什么问题，当前问题存在什么问题，呃，为什么使用这种方案？这种方案的优点在哪里？如何实现？实现之后的效果就是这些介绍，你要达到一个效果，就是几个月之后，我再回头看，可能我对有一项我已经忘了 7788 了，我还能通过这份介绍一下子就进晰的了解[$my-answer-style-common](C:/Users/xiong//.codex/skills/my-answer-style-common/SKILL.md)   [$my-tech-intro](C:/Users/xiong//.codex/skills/my-tech-intro/SKILL.md)  输出一个md文档到 docs/qa/
+
+<details><summary>9 previous messages</summary>
+
+> 我会把这三项整理成一份可长期回看的技术说明，按“当前问题、为什么会出问题、为什么这样改、怎么实现、改完如何验证”逐项展开，并以当前工作区源码为准写入 `docs/qa/`。
+>
+> <details><summary>Ran 3 commands</summary>
+>
+> - Ran `Get-Content -LiteralPath 'C:/Users/xiong/.codex/skills/my-answer-style-common/SKILL.md' -Encoding UTF8; Get-Content -LiteralPath 'C:/Users/xiong/.codex/skills/my-tech-intro/SKILL.md' -Encoding UTF8`
+> - Ran `if (Test-Path -LiteralPath 'docs/qa' -PathType Container) { rg --files docs/qa } else { 'docs/qa does not exist' }; git status --short --branch`
+> - Ran ``@'
+> const {execFile}=require('node:child_process'); const {promisify}=require('node:util'); const run=promisify(execFile); const project='D-workspace-dianshangmiaosha';
+> const jobs=[
+>  ['Order methods', ['search_graph', JSON.stringify({project,label:'Method',name_pattern:'^(createOrder|generatetoken|generateSecondKillToken|publishPromo)$',limit:20})]],
+>  ['Order flow trace', ['trace_path', JSON.stringify({project,function_name:`${project}.src.main.java.com.imooc.miaoshaproject.controller.OrderController.OrderController.createOrder`,direction:'outbound',depth:2})]],
+>  ['Stock flow trace', ['trace_path', JSON.stringify({project,function_name:`${project}.src.main.java.com.imooc.miaoshaproject.mq.MqProducer.MqProducer.transactionAsyncReduceStock`,direction:'outbound',depth:2})]]
+> ];
+> Promise.allSettled(jobs.map(async ([,args])=>(await run('codebase-memory-mcp',['cli',...args])).stdout.trim())).then(rs=>rs.forEach((r,i)=>console.log(`=== ${jobs[i][0]} ===\n${r.status==='fulfilled'?r.value:String(r.reason)}`)));
+> '@ | node``
+>
+> </details>
+>
+> Context compaction
+>
+> Source: automatic
+> Status: completed
+>
+> 我会按你指定的两种写法整理成一份长期可回看的说明，并先核对当前代码和文档状态，确保把“已经实现、工作区已有但未提交、后续计划”分开写清楚。最后只新增 `docs/qa/` 下的 Markdown 文档，并检查内容与当前实现一致。
+>
+> <details><summary>Ran 13 commands, called a tool, searched the web</summary>
+>
+> - Ran ``$paths = @(
+>   'C:\Users\xiong\\.codex\skills\my-answer-style-common\SKILL.md',
+>   'C:\Users\xiong\\.codex\skills\my-tech-intro\SKILL.md'
+> )
+> Get-Content -LiteralPath $paths[0] -Raw
+> "`n--- MY TECH INTRO ---`n"
+> Get-Content -LiteralPath $paths[1] -Raw``
+>
+> <details><summary>Explored a file</summary>
+>
+> - Read `C:/Users/xiong/.codex/skills/codebase-memory/SKILL.md`
+>
+> </details>
+>
+> MCP tool call
+>
+> codex.list_mcp_resources
+>
+> ```json
+> {}
+> ```
+>
+> ```text
+> {"resources":[{"server":"context7","uri":"skill://context7-mcp/SKILL.md","name":"context7-mcp","description":"This skill should be used when the user asks about libraries, frameworks, API references, or needs code examples. Activates for setup questions, code generation involving libraries, or mentions of specific frameworks like React, Vue, Next.js, Prisma, Supabase, etc.","mimeType":"text/markdown","size":2981}]}
+> ```
+>
+> - Ran ``$files = @(
+>   'src/main/java/com/imooc/miaoshaproject/controller/OrderController.java',
+>   'src/main/java/com/imooc/miaoshaproject/service/impl/PromoServiceImpl.java',
+>   'src/main/java/com/imooc/miaoshaproject/mq/MqProducer.java',
+>   'nginx/nginx-scale.conf',
+>   'docs/roadmap/roadmap-v2.md',
+>   'docs/README.md',
+>   'README.md'
+> )
+> Get-ChildItem -Force | Select-Object Mode,Length,LastWriteTime,Name
+> "`n--- DOCS QA FILES ---"
+> if (Test-Path 'docs/qa') { rg --files docs/qa } else { 'docs/qa does not exist' }
+> "`n--- GIT STATUS ---"
+> git status --short
+> foreach ($file in $files) {
+>   if (Test-Path -LiteralPath $file) {
+>     "`n--- $file ---"
+>     Get-Content -LiteralPath $file -Raw
+>   } else {
+>     "`n--- MISSING $file ---"
+>   }
+> }``
+>
+> - Ran ``$queries = @(
+>   'createOrder|generateSecondKillToken|RateLimiter|Future|get\(|executorService|ThreadPoolExecutor|AbortPolicy|PENDING|requestId|pending|timeout',
+>   'decreaseStock|increaseStock|DECREASE_STOCK_LUA|stock_log|stock_consume_log',
+>   'increment\(|promo_door_count|promo_token|setExpire|generateSecondKillToken',
+>   'limit_req|limit_conn|proxy_.*timeout|upstream|server'
+> )
+> $targets = @(
+>   'src/main/java/com/imooc/miaoshaproject/controller/OrderController.java',
+>   'src/main/java/com/imooc/miaoshaproject/service/impl/PromoServiceImpl.java',
+>   'src/main/java/com/imooc/miaoshaproject/mq/MqProducer.java',
+>   'src/main/java/com/imooc/miaoshaproject/service/model/OrderTransactionResult.java',
+>   'nginx/nginx-scale.conf',
+>   'docs/roadmap/roadmap-v2.md'
+> )
+> foreach ($query in $queries) {
+>   "`n--- MATCHES: $query ---"
+>   rg -n -S $query $targets 2>$null
+> }``
+>
+> - Ran ``function Show-Lines($path, $start, $end) {
+>   "`n--- $path:$start-$end ---"
+>   $lines = Get-Content -LiteralPath $path
+>   for ($i = $start; $i -le [Math]::Min($end, $lines.Count); $i++) {
+>     '{0,4}: {1}' -f $i, $lines[$i-1]
+>   }
+> }
+> Show-Lines 'src/main/java/com/imooc/miaoshaproject/controller/OrderController.java' 1 310
+> Show-Lines 'src/main/java/com/imooc/miaoshaproject/service/impl/PromoServiceImpl.java' 1 160
+> Show-Lines 'src/main/java/com/imooc/miaoshaproject/mq/MqProducer.java' 1 150
+> Show-Lines 'src/main/java/com/imooc/miaoshaproject/service/model/OrderTransactionResult.java' 1 100
+> Show-Lines 'nginx/nginx-scale.conf' 1 100``
+>
+> - Ran ``function Show-Lines($path, $start, $end) {
+>   "`n--- ${path}:${start}-${end} ---"
+>   $lines = Get-Content -LiteralPath $path
+>   for ($i = $start; $i -le [Math]::Min($end, $lines.Count); $i++) {
+>     '{0,4}: {1}' -f $i, $lines[$i-1]
+>   }
+> }
+> Show-Lines 'src/main/java/com/imooc/miaoshaproject/controller/OrderController.java' 1 310
+> Show-Lines 'src/main/java/com/imooc/miaoshaproject/service/impl/PromoServiceImpl.java' 1 160
+> Show-Lines 'src/main/java/com/imooc/miaoshaproject/mq/MqProducer.java' 1 150
+> Show-Lines 'src/main/java/com/imooc/miaoshaproject/service/model/OrderTransactionResult.java' 1 100
+> Show-Lines 'nginx/nginx-scale.conf' 1 100``
+>
+> - Ran ``function Show-Lines($path, $start, $end) {
+>   "`n--- ${path}:${start}-${end} ---"
+>   $lines = Get-Content -LiteralPath $path
+>   for ($i = $start; $i -le [Math]::Min($end, $lines.Count); $i++) {
+>     '{0,4}: {1}' -f $i, $lines[$i-1]
+>   }
+> }
+> Show-Lines 'src/main/java/com/imooc/miaoshaproject/controller/OrderController.java' 118 290
+> Show-Lines 'src/main/java/com/imooc/miaoshaproject/service/impl/PromoServiceImpl.java' 35 145
+> Show-Lines 'src/main/java/com/imooc/miaoshaproject/mq/MqProducer.java' 45 120
+> Show-Lines 'src/main/resources/application.yml' 1 180
+> Show-Lines 'application.yml' 1 180``
+>
+> - Ran `$path='src/main/java/com/imooc/miaoshaproject/controller/OrderController.java'; $lines=Get-Content $path; for($i=200;$i -le 290;$i++){ '{0,4}: {1}' -f $i,$lines[$i-1] }`
+>
+> - Ran ``$path='docs/roadmap/roadmap-v2.md'; $lines=Get-Content $path; foreach($range in @(@(1,115),@(150,235),@(255,305))){$start=$range[0];$end=$range[1]; "`n--- ${path}:${start}-${end} ---"; for($i=$start;$i -le $end;$i++){ '{0,4}: {1}' -f $i,$lines[$i-1] }}``
+>
+> - Ran `$path='docs/roadmap/roadmap-v2.md'; $lines=Get-Content $path; for($i=66;$i -le 115;$i++){ '{0,4}: {1}' -f $i,$lines[$i-1] }`
+>
+> - Ran `git status --short --untracked-files=all
+>  git log -1 --format='%h %s'
+>  if (Test-Path -LiteralPath 'docs/AGENTS.md') { Get-Content -LiteralPath 'docs/AGENTS.md' -Raw }
+>  if (Test-Path -LiteralPath 'docs/qa/AGENTS.md') { Get-Content -LiteralPath 'docs/qa/AGENTS.md' -Raw }
+>  Get-Command codebase-memory-mcp -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+>  rg -n '成功|事务边界|补偿|限流|队列|幂等' 'docs/reference/hmdp-plus-comparison.md'`
+>
+> Searched the web for `site:redis.io docs lua atomicity no rollbacks redis scripts redis.call execution error writes already applied Spring Data Redis 2.0 DefaultRedisScript serialization EVALSHA`
+>
+> - Ran `codebase-memory-mcp --help`
+>
+> - Ran `codebase-memory-mcp cli search_graph '{"project":"D-workspace-dianshangmiaosha","name_pattern":"^(createOrder|generateSecondKillToken|initStockLog|consumeOnce|checkLocalTransaction|publishPromo)$","limit":15,"include_connected":false}'`
+>
+> Searched the web for `https://redis.io/docs/latest/develop/programmability/lua-api/`
+>
+> Searched the web for `https://nginx.org/en/docs/http/ngx_http_limit_req_module.html`
+>
+> Searched the web for `https://raw.githubusercontent.com/redis/redis/5.0/src/scripting.c`
+>
+> - Ran `$reqs = @(
+>   @{key='promo'; query=@{project='D-workspace-dianshangmiaosha';qualified_name='D-workspace-dianshangmiaosha.src.main.java.com.imooc.miaoshaproject.service.impl.PromoServiceImpl.PromoServiceImpl.generateSecondKillToken'}},
+>   @{key='flow'; query=@{project='D-workspace-dianshangmiaosha';qualified_name='D-workspace-dianshangmiaosha.src.main.java.com.imooc.miaoshaproject.service.impl.ItemServiceImpl.ItemServiceImpl.initStockLog'}}
+> )
+> foreach ($r in $reqs) {
+>   $params = $r.query | ConvertTo-Json -Compress
+>   codebase-memory-mcp cli get_code_snippet $params
+> }
+> rg -n 'getOrderResult|/result|requestId|markCommitted|markRollback|LocalTransactionState|status\s*=|consumeOnce|RedisSerializer|RedisScript|CREATE TABLE.*stock_log' src/main src/test sql html scripts/start-nginx*.sh`
+>
+> </details>
+>
+> 我在用 `$my-answer-style-common` 和 `$my-tech-intro` 整理这份文档。源码里的队列已经有容量上限，但 HTTP 线程没有等待时限。工作区里的 `pending` 带的是库存流水号。要让用户超时后还能找回原订单，需要在发请求前就有一个可以重复使用的请求号。
+>
+> <details><summary>Ran 3 commands, searched the web</summary>
+>
+> Searched the web for `Redis atomic Lua redis.call runtime error rollback writes before error official redis.io Lua transactions EVAL redis.call`
+>
+> Searched the web for `site:github.com redis redis "redis.call" "roll back" lua script atomic rollback`
+>
+> - Ran `$src = 'src/main/java/com/imooc/miaoshaproject'
+> $queries = @(
+>   @{ p = "$src/mq/LocalTransactionListener.java"; pat = 'checkLocalTransaction|executeLocalTransaction|status|Status|UNKNOW|COMMIT|ROLLBACK' },
+>   @{ p = "$src/service/impl/OrderServiceImpl.java"; pat = 'createOrder\(|Transactional|afterCompletion|increaseStock|insertSelective|increaseSales|markSuccess|stockLogService|orderId' },
+>   @{ p = "$src/service/impl/StockLogServiceImpl.java"; pat = 'Status|status|mark|@Transactional' },
+>   @{ p = "$src/service/impl/ItemServiceImpl.java"; pat = 'INIT|initStockLog|DECREASE_STOCK_LUA|redisTemplate.execute|setStatus' },
+>   @{ p = "$src/config/RedisConfig.java"; pat = 'RedisTemplate|Serializer' },
+>   @{ p = "$src/controller/OrderController.java"; pat = 'requestId|/result|pending|generateverifycode|generatetoken' },
+>   @{ p = 'sql'; pat = 'stock_log_id|CREATE TABLE.+stock_log|request_id' },
+>   @{ p = 'scripts'; pat = 'nginx-scale.conf|nginx:.*' }
+> )
+> foreach ($q in $queries) { rg -n --max-columns 300 -g '*.java' -g '*.sql' -g '*.sh' $q.pat $q.p }
+> rg --files -g '*.html' -g '!html/static/**' html | Select-Object -First 20
+> Get-ChildItem -LiteralPath 'docs' -Directory | Select-Object -ExpandProperty Name`
+>
+> Searched the web for `Redis Lua Redis atomic execution redis.call documentation`
+>
+> Searched the web for `https://docs.oracle.com/javase/8/docs/api/java/util/concurrent/Future.html`
+>
+> Searched the web for `https://raw.githubusercontent.com/google/guava/v18.0/guava/src/com/google/common/util/concurrent/RateLimiter.java`
+>
+> Searched the web for `site:redis.io developer redis token bucket Lua TIME rate limiter atomic capacity refill Redis`
+>
+> Searched the web for `site:redis.io scripting effects replication Redis 5 default redis.replicate_commands TIME script effects`
+>
+> - Ran `$proj = 'src/main/java/com/imooc/miaoshaproject'
+> $ctx = @(
+>  @{p='docs/reference/hmdp-plus-comparison.md'; first=1; last=32},
+>  @{p='sql/miaosha.sql'; first=117; last=129},
+>  @{p="$proj/service/impl/OrderServiceImpl.java"; first=188; last=220},
+>  @{p="$proj/mq/LocalTransactionListener.java"; first=55; last=78}
+> )
+> foreach ($c in $ctx) {
+>  $data = Get-Content -LiteralPath $c.p
+>  for ($ln=$c.first; $ln -le $c.last; $ln++) { '{0}:{1}: {2}' -f $c.p,$ln,$data[$ln-1] }
+> }
+> rg -n --max-columns 200 'createorder|generatetoken|pending|OrderId|下单失败' html/getitem.html html/getitemphantom.html
+> rg -n --max-columns 200 'redis:[0-9]|getOrderResult|requestId' scripts/start-redis.sh src/main/java
+> if (Test-Path -LiteralPath 'docs/qa') { Get-ChildItem -LiteralPath 'docs/qa' -Force | Select-Object Name }`
+>
+> Searched the web for `https://redis.io/docs/latest/develop/programmability/eval-intro/`
+>
+> Searched the web for `https://nginx.org/en/docs/http/ngx_http_limit_req_module.html`
+>
+> Searched the web for `https://redis.io/docs/latest/commands/set/`
+>
+> Searched the web for `https://redis.io/docs/latest/commands/script-kill/`
+>
+> - Ran ``$outDir = Join-Path (Get-Location).Path 'docs/qa'
+> $outFile = Join-Path $outDir '流量治理高价值优化说明.md'
+> if (Test-Path -LiteralPath $outFile) { throw "文档已存在，停止覆盖：$outFile" }
+> [void][IO.Directory]::CreateDirectory($outDir)
+> $content = @'
+> # 秒杀项目的三项流量治理优化
+>
+> | 遇到的情况 | 要改什么 | 解决什么问题 |
+> | --- | --- | --- |
+> | 下单等了很久，用户再点一次 | [给下单设置等待时限，用原请求号查结果](#一给下单设置等待时限用原请求号查结果) | 请求线程能及时返回，同一次购买的重试只生成一笔订单 |
+> | 同一个人反复领秒杀令牌 | [发令牌时一次完成查重和扣额度](#二发令牌时一次完成查重和扣额度) | 同一份有效资格反复领取只扣一次额度，避免挤掉其他用户 |
+> | 从一个应用实例扩到两个 | [让多个实例共用限流额度](#三让多个实例共用限流额度) | 扩容后还能按下游容量控制整个集群的下单速率 |
+>
+> 现状核对于 **2026-12-07**，基于 `614f1c1` 和当天的工作区。下单事务三态是当时工作区已有的未提交改动。三个方案及下面的验收结果都是实施目标，数字用于举例。
+>
+> ## 现在一笔秒杀怎么走
+>
+> 以活动 `7`、商品 `42`、库存 `100` 为例。按项目演示配置，大闸和下单队列开启，图形验证码关闭，Redis 用 Lua 扣库存，RocketMQ 消费者异步同步 MySQL 库存。 [基础配置](../../src/main/resources/application.yml)
+>
+> 1. **先领资格。** 发布活动时，`PromoServiceImpl.publishPromo` 把 `100` 件库存和 `100 × 5 = 500` 次发放额度写进 Redis。用户登录后调用 `POST /order/generatetoken`，拿到一串下单要用的秒杀令牌。大闸是活动的发放次数预算，一次发放扣一个额度。库存要等正式下单才扣。 [发令牌与发布活动](../../src/main/java/com/imooc/miaoshaproject/service/impl/PromoServiceImpl.java)
+> 2. **再提交订单。** `POST /order/createorder` 先过 Guava 限流，再查登录和秒杀令牌，读售罄标记。通过后进入该 Java 实例的下单线程池，Tomcat 的 HTTP 请求线程等工作线程返回结果。 [下单入口](../../src/main/java/com/imooc/miaoshaproject/controller/OrderController.java)
+> 3. **成单后同步库存。** 工作线程在 MySQL 创建 `stock_log` 库存流水，向 RocketMQ Broker 发半消息，即先存进 Broker、等事务确认后才向消费者投递的消息。发送端在应用进程里回调成单逻辑，先经 Redis Lua 扣库存，再在 MySQL 同一个事务里写订单、更新销量和流水成功状态。订单提交后，消息消费者另开一个 MySQL 事务，凭 `stock_log_id` 去重并同步库存。看到下单成功时，订单已经提交，MySQL 库存同步可能仍在路上。 [事务消息](../../src/main/java/com/imooc/miaoshaproject/mq/MqProducer.java) · [订单事务](../../src/main/java/com/imooc/miaoshaproject/service/impl/OrderServiceImpl.java) · [库存消费事务](../../src/main/java/com/imooc/miaoshaproject/service/impl/StockConsumeService.java)
+>
+> ## 一、给下单设置等待时限，用原请求号查结果
+>
+> ### 目前卡在哪里
+>
+> `OrderController.createOrder` 的线程池每实例最多 **20 个正在执行、100 个在排队**。都满了，新请求当场被拒绝。目前队列拒绝和 Guava 限流都走 `RATELIMIT`，客户端很难看出究竟是请求发得太快，还是后台已经忙满。已经入队的请求走 `Future.get()`，代码没有规定 HTTP 线程最多等多久。Redis、MySQL 或 MQ 一慢，队列里的请求和处理中的请求都会占着各自的 HTTP 线程，其他接口也可能跟着变慢。 [线程池与等待逻辑](../../src/main/java/com/imooc/miaoshaproject/controller/OrderController.java)
+>
+> 用户那边可能先超时。此时后台也许还没轮到这单，也许订单已经提交，只是响应没收到。当前每次执行会生成新的 `stockLogId`，同样的参数再提交一遍，可能再落一笔订单。工作区里的三态响应能在事务结果未知时返回 `pending` 和 `stockLogId`，但用户在第一次响应丢失时拿不到这个号，目前也没有按稳定请求号查询的接口。 [三态响应](../../src/main/java/com/imooc/miaoshaproject/service/model/OrderTransactionResult.java) · [现有流水表](../../sql/miaosha.sql)
+>
+> ### 怎么改，为什么选它
+>
+> 在现有线程池上加**等待时限**，在现有订单流水上加**请求幂等**。请求幂等就是同一次购买提交几遍，都认同一笔请求。等待到点只结束 HTTP 等待，已经开始的任务仍可能成单，所以两部分要一起做。复用现有线程池、数据库和事务消息，快的订单仍能当场返回结果。 [Java 8 的 Future 等待与取消语义](https://docs.oracle.com/javase/8/docs/api/java/util/concurrent/Future.html)
+>
+> 1. **页面先生成 `requestId`。** 发起购买时生成并保留一个请求号（例 `r1`）。超时、断线或查询都沿用 `r1`。后端先验证登录身份，再按 `(user_id, request_id)` 查旧流水。已存在且购买参数相同就返回原状态，即使这时令牌已过期或商品已售罄。同一个号改了 `promoId`、`itemId` 或 `amount` 则拒绝。
+> 2. **新请求先过准入，再进入有界队列。** 队列已满立即返回可重试的繁忙结果。工作线程真正开始时，先用 MySQL 唯一键 `(user_id, request_id)` 插入并提交 `stock_log`，记录购买参数和 `stockLogId`。并发请求都来抢这个插入权，只有成功的那个发半消息，其他读取原流水。订单提交时，同一个 MySQL 事务把 `orderId` 和成功状态写回流水。
+> 3. **给等待设时间。** 例如 HTTP 线程最多用 `Future.get(timeout)` 等 500 毫秒。时间到了就返回 `pending + requestId`，把请求线程交还给 Tomcat。这个时间覆盖 `get` 里的排队和执行等待。入队前的 Redis、数据库访问，以及工作线程的 MQ 和数据库调用，也需要各自的超时。工作线程可以另设最大排队时长，取到过期任务时在写流水前跳过，减少处理过时请求。
+> 4. **用原号查。** 新增 `GET /order/result?requestId=r1`，按当前用户查 MySQL 流水。已提交的返回订单号，确认失败的返回失败，仍在执行或事务结果未知的返回待确认。任务还在队列时可能暂时查不到流水，客户端隔一会儿再查，或用原号重试。队列存在应用进程内，进程退出可能丢掉未开始的任务。已写流水但结果未知的请求需要查事务证据，超时本身不能用来补库存或重新发单。
+>
+> ### 预期效果和验收
+>
+> 比如 `r1` 在第 500 毫秒返回待确认，后台第 800 毫秒提交订单。用户稍后查 `r1`，能拿到那一个订单号。即使携带 `r1` 的重试被 Nginx 分到了另一实例，两边也由同一条 MySQL 唯一约束裁决。
+>
+> - 在隔离环境让 MQ 或 MySQL 变慢，分别测队列满和等待到点。前者当场拒绝，后者带原请求号返回。记录 HTTP 等待段、Tomcat 忙线程、队列深度和接口 P99，即 99% 请求能在多少时间内返回。把队列拒绝、等待超时和 MQ 结果未知分开计数。
+> - 丢掉第一次响应，拿同一个 `requestId` 并发重试，分别覆盖查不到流水、待确认、已成功三个时点。最终只有一条请求流水和一笔订单，且能查回原订单号。改数量重试同号应被拒绝。消息收敛后，核对订单购买量与 Redis、MySQL 库存的扣减量。
+>
+> **面试时可以这样讲**
+>
+> > 原来线程池有界，满了会拒绝，但入队后 HTTP 线程会一直等后台给结果。我的方案是给等待设时限，同时让客户端重试沿用原请求号。数据库唯一键决定谁能执行，超时先回待确认，用户用原号查回同一笔订单。
+>
+> ## 二、发令牌时一次完成查重和扣额度
+>
+> ### 目前卡在哪里
+>
+> `PromoServiceImpl.generateSecondKillToken` 检查售罄、活动时间、商品和用户。然后给 Redis 发三条命令，`promo_door_count_{promoId}` 减一，把 UUID 写到 `promo_token_{promoId}_userid_{uid}_itemid_{iid}`，最后再设置 30 分钟过期。上一步成功、下一步失败时，可能扣掉额度却发不出令牌，也可能写出了没有过期时间的令牌。额用完时，现有代码仍然先减，看到负数才拒绝。 [当前发放逻辑](../../src/main/java/com/imooc/miaoshaproject/service/impl/PromoServiceImpl.java)
+>
+> 活动 `7` 初始有 `500` 个发放额度。用户 `9` 连点十次，每次请求都成功的话，额度变成 `490`，Redis 最后只留下第十个令牌。前一个响应里的令牌还可能因被覆盖而无法下单。目前 `/order/generatetoken` 没有独立的申请频控，默认关闭验证码时，反复申请更容易挤掉其他用户的资格。 [领令牌入口](../../src/main/java/com/imooc/miaoshaproject/controller/OrderController.java)
+>
+> ### 怎么改，为什么选它
+>
+> 让两个 Java 实例都在**同一台 Redis** 上跑发放脚本。Redis 执行 Lua 时，其他请求插不进脚本里的读写。这样两个并发请求不会同时把自己当成首次领取，原先分开的扣减、写入和设置过期也能在一次请求里走完。 [Redis Lua 执行语义](https://redis.io/docs/latest/develop/programmability/eval-intro/)
+>
+> 1. **Java 检查谁可以领。** 验证登录身份，确认 `promoId` 对应商品 `itemId` 且活动进行中。给申请入口加按用户和活动计算的频率限制，尽量在查活动、商品前挡住高频请求。IP 频控在 Nginx 做，领资格和下单分别配置。Java 生成候选 UUID，随剩余额度键、该用户的令牌键和有效期传给 Lua。
+> 2. **Redis 先查后写。** 已有有效令牌就返回原令牌，保留原过期时间和剩余额度。首次领取先检查售罄和额度，售罄、未初始化或额度用尽时直接返回。能领时用 `SET ... EX ...` 一次写入令牌和过期时间，随后扣一份已校验为正整数的额度，再返回新令牌。有效期可以沿用 30 分钟，并以活动结束时间为上限。 [Redis SET 命令](https://redis.io/docs/latest/commands/set/)
+> 3. **把写入失败和响应丢失分开。** Lua 中途报错时，前面成功的写入可能保留。先校验输入、键的内容和有效期，写令牌失败就结束并保留额度。如果扣额度命令明确失败，在同一个脚本内清理这一轮新写的令牌并报错。Redis 执行成功、响应在路上丢失时，再领一次会读回仍有效的原令牌。应用收到 Redis 超时先按结果未知处理。 [Redis Lua 错误处理](https://redis.io/docs/latest/develop/programmability/lua-api/)
+>
+> 发放和使用是两个动作。现有下单只对比令牌字符串，同一个令牌在有效期内仍可多次使用。发放验收通过且下单能按 `requestId` 查结果后，可以在认领下单流水之后，用 Lua 将令牌的使用权绑定到该请求号。同号重试查原单，换号使用已绑定的令牌则拒绝。令牌已用、下单明确失败后的释放规则，随库存恢复一起设计。 [路线图 S2、S3](../roadmap/roadmap-v2.md)
+>
+> ### 预期效果和验收
+>
+> 还是用户 `9` 连点十次。允许到达发放脚本的请求里，第一次拿到 `T1`，其余拿到同一个 `T1`，额度从 `500` 变到 `499`，令牌到期时间保持原值。令牌到期后若活动仍开放，重新签发会再占一个额度。
+>
+> - 让同一用户跨两个实例并发申请，核对返回令牌、额度变化和 Redis 剩余有效期。让多个不同用户争最后一个额度，确认只有一个新令牌，计数停在 `0`。
+> - 在隔离环境分别模拟写入明确失败、Redis 执行成功但应用没收到响应。前者检查额度和令牌键，后者重试检查是否读回原令牌、额度是否只扣一次。单独验证用户和 IP 的高频申请会被各自的规则挡下。
+>
+> **面试时可以这样讲**
+>
+> > 原来领一次令牌就扣一次额度，连点十下可能扣十次，还会互相覆盖令牌。我把查旧令牌、判断额度、签发和扣额度放到 Redis 的一次脚本执行里。有有效令牌就直接复用，新发一枚才扣一个额度。
+>
+> ## 三、让多个实例共用限流额度
+>
+> ### 目前卡在哪里
+>
+> 下单入口的 `RateLimiter.create(5)` 在每个 Java 进程里各建一份，`tryAcquire()` 拿不到许可就立即拒绝。持续有流量时，单实例大致每秒放行 5 个请求，空闲后允许小突发。Nginx 的双实例配置把请求转给 `miaosha-app-1` 和 `miaosha-app-2`，两个实例各放行约 5 个，合计就可能接近 10 个。Java 实例扩了，后面的 MySQL、Redis 和 MQ 仍在被两边共用。固定写死的 `5` 也让压测调参要改代码。 [下单限流](../../src/main/java/com/imooc/miaoshaproject/controller/OrderController.java) · [双实例代理](../../nginx/nginx-scale.conf) · [Guava 18.0 限流语义](https://raw.githubusercontent.com/google/guava/v18.0/guava/src/com/google/common/util/concurrent/RateLimiter.java)
+>
+> ### 怎么改，为什么选它
+>
+> **全局额度放 Redis，单实例保护留在 Guava，IP 高频和连接并发在 Nginx 先挡。** Nginx 的限流和代理超时目前沿用配置与模块默认行为，秒杀入口可以单独设规则。Redis 则适合做共享裁决，因为 A 和 B 两个实例都能扣同一个活动的额度。
+>
+> 1. **Nginx 按来源先挡一层。** 在领资格和下单入口分别配 `limit_req` 控请求速率，配 `limit_conn` 控同来源的并行处理量。按可信的客户端 IP 计数，考虑多个人共用公网出口的情况。给应用代理设置连接、读写超时，为应用返回 `pending` 留时间。代理的读超时约束两次读取之间的等待。下单 `POST` 由客户端按原请求号查或重试，代理保持对已转发下单请求的默认重试保护。 [Nginx 请求限速](https://nginx.org/en/docs/http/ngx_http_limit_req_module.html) · [连接限制](https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html) · [代理超时与重试](https://nginx.org/en/docs/http/ngx_http_proxy_module.html)
+> 2. **应用先用本地限流做快速拒绝。** 把 Guava 的 `5` 配成每实例参数，继续使用不等待的 `tryAcquire()`。新请求通过登录、活动、资格和售罄检查后，再扣共享额度。已有请求结果和查询接口按自己的配额保护，避免查单挤占新下单额度。
+> 3. **Redis 按活动裁决新下单。** 用一个 Lua 令牌桶。桶里存的是每次请求要扣的通行额度，和用户手里的秒杀资格令牌用途不同。按 `入口 + 活动` 存剩余额度和上次补充时间，脚本用 Redis 自己的时间补充额度，最多补到设定的桶容量，有额度才扣一份并允许入队。桶容量决定能多接多少瞬时请求，补充速率决定持续每秒能放行多少。活动 `7` 每秒补 `5` 份时，A 放行一单，B 看到的同一个桶就少一份。Redis 调用超时或不可用时，新的活动下单快拒并记录依赖错误，防止两个实例各自放行。 [路线图 S5](../roadmap/roadmap-v2.md)
+>
+> ### 预期效果和验收
+>
+> 双实例合计速率由同一个桶控制。本地限流继续约束每台应用的入口，队列继续约束每台应用能同时做和等待的任务数。配额按活动计算，几个活动同时抢购时，共用下游要按各活动放行之和估算容量。
+>
+> - 双实例接相同活动的足量请求，保持库存、用户、流量和各实例配置一致，只切换共享限流做对照。实例各配 `5` 份/秒时，仅本地限流的合计持续放行接近 `10` 份/秒。共享桶设为 `5` 份/秒后，合计持续放行应接近 `5` 份/秒，短时允许的突发按桶容量验收。
+> - 分别记录 Nginx IP 拒绝、本地限流、Redis 共享限流、队列满、待确认和成单数。观察限流脚本延迟，以及一个实例变慢时另一个实例是否还能在共享额度内处理请求。单独模拟 Redis 限流调用超时，确认新单快拒且未进入订单事务。
+>
+> **面试时可以这样讲**
+>
+> > 单机限流每台都发自己的许可，两台机器可能把数据库收到的下单流量放大一倍。我的方案是把活动的总额度放到 Redis，两台扣同一份。本地 Guava 保护各自的进程，Nginx 先挡高频来源。双实例压测看两台合计放行多少，再单独看真正成了多少单。
+>
+> ## 动手顺序
+>
+> 1. **先让超时后的订单可查。** 先建请求号到流水、订单的关联，再开放超时返回和结果查询。用同号重试、多实例并发和响应丢失证明只成一单。
+> 2. **再让签发资格只扣一次。** 先验收 Lua 发放与频控，再把一次性资格的使用和原请求号接起来。用大闸剩余值、返回的令牌和有效期验收。
+> 3. **最后跑双实例共享配额对照。** 固定测试条件，保留压测参数、分层拒绝数和真实订单增量。历史的 `142 → 1200 QPS` 是旧记录，本轮效果以同条件重测为准。 [路线图压测口径](../roadmap/roadmap-v2.md)
+>
+> 项目对照中，hmdp-plus 会先返回预生成订单号，再由 Kafka 消费者成单。这里继续使用已提交的订单事务作为 `success` 的依据，超时后靠请求流水查结果，异步库存扣减靠 `stock_consume_log` 确认证据。hmdp-plus 的一次性令牌和 Redis 共享限流可以参考。对照文档的 Miaosha 侧引用的是旧提交 `5c80f76`，本页的现状以开头记录的工作区为准。 [秒杀方案对照](../reference/hmdp-plus-comparison.md)
+> '@
+> [IO.File]::WriteAllText($outFile, $content + "`n", [Text.UTF8Encoding]::new($false))
+> Get-Item -LiteralPath $outFile | Select-Object FullName, Length``
+>
+> Searched the web for `https://redis.io/docs/latest/develop/programmability/eval-intro/`
+>
+> Searched the web for `https://raw.githubusercontent.com/google/guava/v18.0/guava/src/com/google/common/util/concurrent/RateLimiter.java`
+>
+> </details>
+>
+> 还有两个实施边界值得写清楚。Lua 能防止并发申请互相插队，但脚本报错时，前面成功的写入可能保留。双实例限流则要同时看稳定放行速率和短时能放行多少请求，否则只看某一秒容易误判。
+>
+> <details><summary>Ran 28 commands, searched the web</summary>
+>
+> - Ran ``$qaPath = Join-Path (Get-Location).Path 'docs/qa/流量治理高价值优化说明.md'
+> $qaText = [IO.File]::ReadAllText($qaPath)
+> function Update-Section([string] $before, [string] $after) {
+>     $offset = $script:qaText.IndexOf($before, [StringComparison]::Ordinal)
+>     if ($offset -lt 0 -or $script:qaText.IndexOf($before, $offset + $before.Length, [StringComparison]::Ordinal) -ge 0) { throw "未能唯一定位要调整的段落：$($before.Substring(0, [Math]::Min(50, $before.Length)))" }
+>     $script:qaText = $script:qaText.Replace($before, $after)
+> }
+> Update-Section @'
+> 现状核对于 **2026-12-07**，基于 `614f1c1` 和当天的工作区。下单事务三态是当时工作区已有的未提交改动。三个方案及下面的验收结果都是实施目标，数字用于举例。
+> '@ @'
+> 现状核对日期为 **2026 年 12 月 7 日**，基于提交 `614f1c1` 和当天工作区里的改动。下单事务三态来自当时尚未提交的改动。三项优化均为待实施方案。文中的效果数字用于举例，验收时以实测数据为准。
+> '@
+> Update-Section @'
+> 以活动 `7`、商品 `42`、库存 `100` 为例。
+> '@ @'
+> 以用户 `9` 抢活动 `7` 的商品 `42` 为例，商品库存是 `100` 件。
+> '@
+> Update-Section @'
+> 用户那边可能先超时。此时后台也许还没轮到这单，也许订单已经提交，只是响应没收到。当前每次执行会生成新的 `stockLogId`，同样的参数再提交一遍，可能再落一笔订单。工作区里的三态响应能在事务结果未知时返回 `pending` 和 `stockLogId`，但用户在第一次响应丢失时拿不到这个号，目前也没有按稳定请求号查询的接口。
+> '@ @'
+> 用户那边可能先超时。此时后台也许还没轮到这单，也许订单已经提交，只是响应没收到。当前每次执行会生成新的 `stockLogId`，同样的参数再提交一遍，可能再落一笔订单。工作区里，下单事务能返回 `success`（已提交）、`fail`（确认失败）或 `pending`（待确认）。待确认响应带的是 `stockLogId`，这个号由后台生成。第一次响应丢了，浏览器就拿不到号，也没有按原请求查询的入口。
+> '@
+> Update-Section @'
+> 1. **页面先生成 `requestId`。** 发起购买时生成并保留一个请求号（例 `r1`）。超时、断线或查询都沿用 `r1`。后端先验证登录身份，再按 `(user_id, request_id)` 查旧流水。已存在且购买参数相同就返回原状态，即使这时令牌已过期或商品已售罄。同一个号改了 `promoId`、`itemId` 或 `amount` 则拒绝。
+> 2. **新请求先过准入，再进入有界队列。** 队列已满立即返回可重试的繁忙结果。工作线程真正开始时，先用 MySQL 唯一键 `(user_id, request_id)` 插入并提交 `stock_log`，记录购买参数和 `stockLogId`。并发请求都来抢这个插入权，只有成功的那个发半消息，其他读取原流水。订单提交时，同一个 MySQL 事务把 `orderId` 和成功状态写回流水。
+> 3. **给等待设时间。** 例如 HTTP 线程最多用 `Future.get(timeout)` 等 500 毫秒。时间到了就返回 `pending + requestId`，把请求线程交还给 Tomcat。这个时间覆盖 `get` 里的排队和执行等待。入队前的 Redis、数据库访问，以及工作线程的 MQ 和数据库调用，也需要各自的超时。工作线程可以另设最大排队时长，取到过期任务时在写流水前跳过，减少处理过时请求。
+> 4. **用原号查。** 新增 `GET /order/result?requestId=r1`，按当前用户查 MySQL 流水。已提交的返回订单号，确认失败的返回失败，仍在执行或事务结果未知的返回待确认。任务还在队列时可能暂时查不到流水，客户端隔一会儿再查，或用原号重试。队列存在应用进程内，进程退出可能丢掉未开始的任务。已写流水但结果未知的请求需要查事务证据，超时本身不能用来补库存或重新发单。
+> '@ @'
+> 1. **页面先生成 `requestId`。** 点下单时生成并保留一个请求号，比如 `r1`。遇到超时或断线，查询和重试都用 `r1`。后端过入口限流并验证登录后，按 `(user_id, request_id)` 先查旧流水。找到原请求且购买参数一致，就直接返回原状态，即使这时令牌已过期或商品已售罄。购买参数 `promoId`、`itemId` 或 `amount` 被改过则拒绝。
+> 2. **新请求先过资格和售罄检查，再入队。** 队列满就立即返回繁忙，表示这次提交没有入队。工作线程开始时，在 MySQL 的 `stock_log` 中用 `(user_id, request_id)` 唯一键登记请求，记下购买参数和 `stockLogId`。只有登记成功的工作线程继续发半消息。并发拿到重复键的线程查回原流水。成单时，`orderId` 和流水成功状态与订单一起提交。 [下单页](../../html/getitem.html) · [现有流水表](../../sql/miaosha.sql)
+> 3. **给 HTTP 等待设时间。** 例如入队后用 `Future.get(500, TimeUnit.MILLISECONDS)` 等 500 毫秒，到了就返回 `pending + requestId`。这段等待包含排队和执行，入队前的 Redis 查询、工作线程里的 MQ 和数据库调用各自设置超时。工作线程取到超过排队时限的任务时，可以在登记流水前跳过。
+> 4. **用原号查 MySQL。** 新增 `GET /order/result?requestId=r1`，只查当前登录用户的流水。`status=2` 且关联订单已提交时返回订单号，`status=3` 返回已确认失败，`status=1` 返回待确认。暂时查不到流水时，任务可能还没开始，客户端稍等再查或用原号重试。队列存在应用进程里，重启后未开始的任务可能丢失。已经登记却卡在待确认的请求，需要核查订单和 MQ 事务证据。若进程在发半消息前退出，还需要从流水侧核查这一笔。 [现有事务回查](../../src/main/java/com/imooc/miaoshaproject/mq/LocalTransactionListener.java) · [路线图 S2、S3](../roadmap/roadmap-v2.md)
+> '@
+> Update-Section @'
+> - 在隔离环境让 MQ 或 MySQL 变慢，分别测队列满和等待到点。前者当场拒绝，后者带原请求号返回。记录 HTTP 等待段、Tomcat 忙线程、队列深度和接口 P99，即 99% 请求能在多少时间内返回。把队列拒绝、等待超时和 MQ 结果未知分开计数。
+> '@ @'
+> - 在隔离环境让 MQ 或 MySQL 变慢。单独压满队列，确认新请求当场被拒绝。再让一个已入队请求等到时限，确认它带原请求号返回。记录 Tomcat 忙线程、队列深度和接口 P99，也就是 99% 的请求能在多长时间内返回。分别统计队列满、HTTP 等待超时、MQ 事务未知。
+> '@
+> Update-Section '额用完时，现有代码仍然先减，看到负数才拒绝。' '额度用完时，现有代码仍然先减，看到负数才拒绝。'
+> Update-Section '让两个 Java 实例都在**同一台 Redis** 上跑发放脚本。' '让两个 Java 实例都在**同一个 Redis 服务**上跑发放脚本。'
+> Update-Section @'
+> 1. **Java 检查谁可以领。** 验证登录身份，确认 `promoId` 对应商品 `itemId` 且活动进行中。给申请入口加按用户和活动计算的频率限制，尽量在查活动、商品前挡住高频请求。IP 频控在 Nginx 做，领资格和下单分别配置。Java 生成候选 UUID，随剩余额度键、该用户的令牌键和有效期传给 Lua。
+> 2. **Redis 先查后写。** 已有有效令牌就返回原令牌，保留原过期时间和剩余额度。首次领取先检查售罄和额度，售罄、未初始化或额度用尽时直接返回。能领时用 `SET ... EX ...` 一次写入令牌和过期时间，随后扣一份已校验为正整数的额度，再返回新令牌。有效期可以沿用 30 分钟，并以活动结束时间为上限。 [Redis SET 命令](https://redis.io/docs/latest/commands/set/)
+> 3. **把写入失败和响应丢失分开。** Lua 中途报错时，前面成功的写入可能保留。先校验输入、键的内容和有效期，写令牌失败就结束并保留额度。如果扣额度命令明确失败，在同一个脚本内清理这一轮新写的令牌并报错。Redis 执行成功、响应在路上丢失时，再领一次会读回仍有效的原令牌。应用收到 Redis 超时先按结果未知处理。 [Redis Lua 错误处理](https://redis.io/docs/latest/develop/programmability/lua-api/)
+> '@ @'
+> 1. **Java 检查谁可以领。** 验证登录后，按活动与用户限制申请频率，先挡住反复点击，再校验 `promoId` 对应商品 `itemId` 且活动进行中。IP 频控交给 Nginx。Java 生成候选 UUID，把它连同售罄键、大闸键、该用户的令牌键和有效期传给 Lua。写入的令牌沿用下单端能读出的格式。 [Redis 序列化配置](../../src/main/java/com/imooc/miaoshaproject/config/RedisConfig.java)
+> 2. **Redis 先查后写。** 已有有效令牌就返回原令牌，保留原过期时间和剩余额度。需要签发新令牌时，确认库存还可抢、大闸已初始化且额度为正整数。用 `SET ... EX ...` 一次写入令牌和过期时间，再扣一份额度。有效期沿用 30 分钟，最长到活动结束。 [Redis SET 命令](https://redis.io/docs/latest/commands/set/)
+> 3. **处理写失败和响应丢失。** 脚本执行期间，其他请求要等它完成才能读写这些键。脚本中途报错时，前面成功的写入可能保留。先校验数据再写，写令牌失败就结束并保留额度。如果扣额度命令明确失败，用 `redis.pcall` 接住错误，在脚本内删掉这一轮写入的令牌，再报错。Redis 已执行成功但应用收到超时，用户再领一次会读回仍有效的原令牌。 [Redis Lua 错误处理](https://redis.io/docs/latest/develop/programmability/lua-api/)
+> '@
+> Update-Section @'
+> 发放和使用是两个动作。现有下单只对比令牌字符串，同一个令牌在有效期内仍可多次使用。发放验收通过且下单能按 `requestId` 查结果后，可以在认领下单流水之后，用 Lua 将令牌的使用权绑定到该请求号。同号重试查原单，换号使用已绑定的令牌则拒绝。令牌已用、下单明确失败后的释放规则，随库存恢复一起设计。
+> '@ @'
+> 发放和使用是两个动作。现有下单只对比令牌字符串，同一个令牌在有效期内仍可多次使用。发放验收通过且下单能按 `requestId` 查结果后，可以先在 MySQL 登记下单流水，再用 Lua 把令牌的使用权绑定到该请求号。同号重试查原单，换号使用已绑定的令牌则拒绝。要限制同一用户整个活动只买一次，还要按用户和活动加业务约束。失败后何时释放资格，随库存恢复一起设计。
+> '@
+> Update-Section @'
+> 下单入口的 `RateLimiter.create(5)` 在每个 Java 进程里各建一份，`tryAcquire()` 拿不到许可就立即拒绝。持续有流量时，单实例大致每秒放行 5 个请求，空闲后允许小突发。Nginx 的双实例配置把请求转给 `miaosha-app-1` 和 `miaosha-app-2`，两个实例各放行约 5 个，合计就可能接近 10 个。Java 实例扩了，后面的 MySQL、Redis 和 MQ 仍在被两边共用。固定写死的 `5` 也让压测调参要改代码。
+> '@ @'
+> 下单入口的 `RateLimiter.create(5)` 在每个 Java 进程里各建一份，`tryAcquire()` 拿不到许可就立即拒绝。持续有流量时，单实例大致每秒放行 5 个请求，空闲后允许小突发。Nginx 把请求转给 `miaosha-app-1` 和 `miaosha-app-2`，两个实例各放行约 5 个，合计就可能接近 10 个。Java 实例扩了，后面的 MySQL、Redis 和 MQ 仍由两边共用。双实例代理配置里没有给秒杀入口单独设 IP 限速和连接上限，Guava 的 `5` 也得改代码才能调整。
+> '@
+> Update-Section @'
+> **全局额度放 Redis，单实例保护留在 Guava，IP 高频和连接并发在 Nginx 先挡。** Nginx 的限流和代理超时目前沿用配置与模块默认行为，秒杀入口可以单独设规则。Redis 则适合做共享裁决，因为 A 和 B 两个实例都能扣同一个活动的额度。
+> '@ @'
+> **全局额度放 Redis，单实例保护留在 Guava，IP 高频和连接并发由 Nginx 先挡。** 全局限流指同一活动在所有 Java 实例上的合计速率。用 Redis 裁决，两台应用就能扣同一份额度，再加机器也会按同一个活动配额放行。
+> '@
+> Update-Section @'
+> 2. **应用先用本地限流做快速拒绝。** 把 Guava 的 `5` 配成每实例参数，继续使用不等待的 `tryAcquire()`。新请求通过登录、活动、资格和售罄检查后，再扣共享额度。已有请求结果和查询接口按自己的配额保护，避免查单挤占新下单额度。
+> 3. **Redis 按活动裁决新下单。** 用一个 Lua 令牌桶。桶里存的是每次请求要扣的通行额度，和用户手里的秒杀资格令牌用途不同。按 `入口 + 活动` 存剩余额度和上次补充时间，脚本用 Redis 自己的时间补充额度，最多补到设定的桶容量，有额度才扣一份并允许入队。桶容量决定能多接多少瞬时请求，补充速率决定持续每秒能放行多少。活动 `7` 每秒补 `5` 份时，A 放行一单，B 看到的同一个桶就少一份。Redis 调用超时或不可用时，新的活动下单快拒并记录依赖错误，防止两个实例各自放行。 [路线图 S5](../roadmap/roadmap-v2.md)
+> '@ @'
+> 2. **应用先用本地限流做快速拒绝。** 把 Guava 的 `5` 放进应用配置，继续在 `/order/createorder` 入口用 `tryAcquire()`。认证后，原请求直接查流水。新下单通过活动、资格和售罄检查后，再扣 Redis 共享额度，获准才尝试入队。结果查询入口单独限频。 [应用配置](../../src/main/resources/application.yml)
+> 3. **Redis 按活动裁决新下单。** 用 Lua 实现令牌桶。桶里存的是每次请求要扣的通行额度，用户领到的秒杀资格仍然用前面那串 UUID。按 `入口 + 活动` 存余额和上次补充时间，脚本用 Redis 的时间补充额度，最多补到设定的桶容量，有额度才扣一份。比如活动 `7` 桶满有 `5` 份，每秒补 `5` 份。同一时刻 A 扣一份后还剩 `4` 份，B 再扣一份后还剩 `3` 份。桶容量约束短时突发，补充速率约束持续放行。Redis 限流调用超时或不可用时，新下单快速返回服务繁忙，并单独记录依赖错误。这样做会暂时少接一些正常订单，能守住共享下游的容量。 [路线图 S5](../roadmap/roadmap-v2.md) · [Redis 脚本中使用 TIME](https://redis.io/docs/latest/develop/programmability/eval-intro/#replicating-commands-instead-of-scripts)
+> '@
+> Update-Section @'
+> 双实例合计速率由同一个桶控制。本地限流继续约束每台应用的入口，队列继续约束每台应用能同时做和等待的任务数。配额按活动计算，几个活动同时抢购时，共用下游要按各活动放行之和估算容量。
+> '@ @'
+> 扩到两个实例后，同一场活动的下单准入速率仍由那个桶控制。多个活动同时开放时，分给各活动的速率加起来，要落在共享数据库和 MQ 实测能承受的范围内。
+> '@
+> Update-Section @'
+> - 双实例接相同活动的足量请求，保持库存、用户、流量和各实例配置一致，只切换共享限流做对照。实例各配 `5` 份/秒时，仅本地限流的合计持续放行接近 `10` 份/秒。共享桶设为 `5` 份/秒后，合计持续放行应接近 `5` 份/秒，短时允许的突发按桶容量验收。
+> '@ @'
+> - 用足量库存和有效用户压同一活动，保持两个实例的配置、流量和数据一致，只切换共享限流做对照。两边各配 `5` 份/秒时，预期仅本地限流的合计持续放行接近 `10` 份/秒。共享桶每秒补 `5` 份后，预期合计持续放行接近 `5` 份/秒。按一段稳定时间窗口计算速率，并把窗口开始时桶里已有的额度算进短时突发上限。
+> '@
+> [IO.File]::WriteAllText($qaPath, $qaText, [Text.UTF8Encoding]::new($false))
+> Get-Item -LiteralPath $qaPath | Select-Object Length, FullName``
+>
+> - Ran `$doc='docs/qa/流量治理高价值优化说明.md'
+> Get-Content -LiteralPath $doc -Raw
+> git -c core.quotepath=false status --short --untracked-files=all -- docs/qa
+> git -c core.quotepath=false status --short --untracked-files=all`
+>
+> Searched the web for `https://nginx.org/en/docs/http/ngx_http_proxy_module.html`
+>
+> Searched the web for `https://raw.githubusercontent.com/google/guava/v18.0/guava/src/com/google/common/util/concurrent/RateLimiter.java`
+>
+> - Ran `$docPath = 'docs/qa/流量治理高价值优化说明.md'
+> Select-String -LiteralPath $docPath -Pattern '^#|非|不是|不是|不代表|[；;：:]' | ForEach-Object { '{0}: {1}' -f $_.LineNumber, $_.Line }
+> $base = 'src/main/java/com/imooc/miaoshaproject'
+> rg -n --max-columns 250 -C 2 'stockLogDO.setStatus\(2\)|StockLogDOMapper|updateByPrimaryKeySelective\(stockLogDO\)|String orderId|queryExisting' "$base/service/impl/OrderServiceImpl.java"
+> rg -n --max-columns 250 'class StockConsumeService|consumeOnce|STOCK_NOT_ENOUGH|RATELIMIT' "$base/service/impl/StockConsumeService.java" "$base/error/EmBusinessError.java"`
+>
+> - Ran `$checks = @(
+>   @{ name='Redis 5 源码'; url='https://raw.githubusercontent.com/redis/redis/5.0/src/scripting.c'; match='replicate_commands|nondeterministic' },
+>   @{ name='Redis Lua 文档'; url='https://redis.io/docs/latest/develop/programmability/eval-intro/'; match='replicating-commands-instead-of-scripts|redis.replicate_commands' },
+>   @{ name='Guava 18 源码'; url='https://raw.githubusercontent.com/google/guava/v18.0/guava/src/com/google/common/util/concurrent/RateLimiter.java'; match='bursts|tryAcquire\(\)' },
+>   @{ name='Nginx 代理文档'; url='https://nginx.org/en/docs/http/ngx_http_proxy_module.html'; match='non_idempotent|proxy_read_timeout' },
+>   @{ name='JDK 8 Future'; url='https://docs.oracle.com/javase/8/docs/api/java/util/concurrent/Future.html'; match='TimeoutException|timeunit' }
+> )
+> $checks | ForEach-Object -Parallel {
+>   try {
+>     $r = Invoke-WebRequest -Uri $_.url -TimeoutSec 12
+>     [pscustomobject]@{ Source=$_.name; Status=[int]$r.StatusCode; Matches=([regex]::Matches($r.Content,$_.match) | Select-Object -First 5 -ExpandProperty Value) -join ', ' }
+>   } catch { [pscustomobject]@{ Source=$_.name; Status='unavailable'; Matches=$_.Exception.Message } }
+> } -ThrottleLimit 5 | Format-Table -Wrap`
+>
+> - Ran `$qaDoc = 'docs/qa/流量治理高价值优化说明.md'
+> $qaLines = Get-Content -LiteralPath $qaDoc
+> for ($qaLine = 26; $qaLine -le 105; $qaLine++) { '{0}: {1}' -f $qaLine, $qaLines[$qaLine - 1] }`
+>
+> - Ran ``$qaPath = Join-Path (Get-Location).Path 'docs/qa/流量治理高价值优化说明.md'
+> $qaText = [IO.File]::ReadAllText($qaPath)
+> function Update-QaText([string] $before, [string] $after) {
+>     $offset = $script:qaText.IndexOf($before, [StringComparison]::Ordinal)
+>     if ($offset -lt 0 -or $script:qaText.IndexOf($before, $offset + $before.Length, [StringComparison]::Ordinal) -ge 0) {
+>         throw "无法唯一定位：$before"
+>     }
+>     $script:qaText = $script:qaText.Replace($before, $after)
+> }
+> Update-QaText '先过 Guava 限流，再查登录和秒杀令牌，读售罄标记。通过后进入该 Java 实例的下单线程池，Tomcat 的 HTTP 请求线程等工作线程返回结果。' '先过应用进程内的 Guava 限流，再查登录、秒杀令牌和售罄标记。通过后，Tomcat 的 HTTP 请求线程把下单任务交给同一应用进程里的线程池，等工作线程返回结果。'
+> Update-QaText '看到下单成功时，订单已经提交，MySQL 库存同步可能仍在路上。' '按工作区的三态响应，`success` 表示订单已提交，MySQL 库存同步可能仍在路上。'
+> Update-QaText '工作线程开始时，在 MySQL 的 `stock_log` 中用 `(user_id, request_id)` 唯一键登记请求，记下购买参数和 `stockLogId`。只有登记成功的工作线程继续发半消息。并发拿到重复键的线程查回原流水。成单时，`orderId` 和流水成功状态与订单一起提交。' '给 MySQL 的 `stock_log` 加用户、请求号、活动和关联订单字段，并给 `(user_id, request_id)` 加唯一键。工作线程开始时，先写入并提交这条请求流水，记录购买参数和 `stockLogId`。只有抢到写入权的线程继续发半消息，遇到重复键的线程查回原流水。成单时，`orderId` 和流水成功状态与订单一起提交。'
+> Update-QaText '工作线程取到超过排队时限的任务时，可以在登记流水前跳过。' '单独给排队设时限，工作线程取到已经等太久的任务时，在登记流水前停止处理。客户端可用原号重试。'
+> Update-QaText '若进程在发半消息前退出，还需要从流水侧核查这一笔。' '若进程在发半消息前退出，Broker 手里没有消息可查，这种请求要从流水侧找出来，再按证据裁决。'
+> Update-QaText '比如 `r1` 在第 500 毫秒返回待确认，后台第 800 毫秒提交订单。' '比如 `r1` 入队后等了 500 毫秒，HTTP 先返回待确认，后台在第 800 毫秒提交订单。'
+> Update-QaText '单独压满队列，确认新请求当场被拒绝。再让一个已入队请求等到时限，确认它带原请求号返回。记录 Tomcat 忙线程、队列深度和接口 P99，也就是 99% 的请求能在多长时间内返回。分别统计队列满、HTTP 等待超时、MQ 事务未知。' '用足够的准入流量压满队列，确认新请求当场被拒绝，再验证已入队请求到点后带原请求号返回。记录忙碌的 Tomcat 线程数、队列深度和 HTTP P99，也就是 99% 的请求能在多长时间内返回。另记从提交到订单确认的耗时，以及队列满、HTTP 等待超时和 MQ 事务未知的次数。'
+> Update-QaText '已存在有效令牌就返回原令牌' '已存在有效令牌就返回原令牌' # 使用下面完整且唯一的步骤内容调整发放顺序。``
+>
+> - Ran ``$qaPath = Join-Path (Get-Location).Path 'docs/qa/流量治理高价值优化说明.md'
+> $qaText = [IO.File]::ReadAllText($qaPath)
+> function Update-QaText([string] $before, [string] $after) {
+>     $offset = $script:qaText.IndexOf($before, [StringComparison]::Ordinal)
+>     if ($offset -lt 0 -or $script:qaText.IndexOf($before, $offset + $before.Length, [StringComparison]::Ordinal) -ge 0) {
+>         throw "无法唯一定位：$before"
+>     }
+>     $script:qaText = $script:qaText.Replace($before, $after)
+> }
+> Update-QaText '请求线程能及时返回，同一次购买的重试只生成一笔订单' '请求线程能及时返回，同一个请求号重试最多成一单'
+> Update-QaText '先过 Guava 限流，再查登录和秒杀令牌，读售罄标记。通过后进入该 Java 实例的下单线程池，Tomcat 的 HTTP 请求线程等工作线程返回结果。' '先过应用进程内的 Guava 限流，再查登录、秒杀令牌和售罄标记。通过后，Tomcat 的 HTTP 请求线程把下单任务交给同一应用进程里的线程池，等工作线程返回结果。'
+> Update-QaText '看到下单成功时，订单已经提交，MySQL 库存同步可能仍在路上。' '按工作区的三态响应，`success` 表示订单已提交，MySQL 库存同步可能仍在路上。'
+> Update-QaText '工作线程开始时，在 MySQL 的 `stock_log` 中用 `(user_id, request_id)` 唯一键登记请求，记下购买参数和 `stockLogId`。只有登记成功的工作线程继续发半消息。并发拿到重复键的线程查回原流水。成单时，`orderId` 和流水成功状态与订单一起提交。' '给 MySQL 的 `stock_log` 加用户、请求号、活动和关联订单字段，并给 `(user_id, request_id)` 加唯一键。工作线程开始时，先写入并提交这条请求流水，记录购买参数和 `stockLogId`。只有抢到写入权的线程继续发半消息，遇到重复键的线程查回原流水。成单时，`orderId` 和流水成功状态与订单一起提交。'
+> Update-QaText '用 `Future.get(500, TimeUnit.MILLISECONDS)`' '用 `future.get(500, TimeUnit.MILLISECONDS)`'
+> Update-QaText '工作线程取到超过排队时限的任务时，可以在登记流水前跳过。' '还可以给队列设单独的时限。工作线程取到已经等太久的任务时，在登记流水前停止处理，客户端可用原号重试。'
+> Update-QaText '暂时查不到流水时，任务可能还没开始，客户端稍等再查或用原号重试。' '查不到流水时，返回「暂未查到」。任务可能还没开始，客户端稍等再查或用原号重试。'
+> Update-QaText '若进程在发半消息前退出，还需要从流水侧核查这一笔。' '若进程在发半消息前退出，Broker 手里没有消息可查，这种请求要从超时流水里找出来核查。'
+> Update-QaText '比如 `r1` 在第 500 毫秒返回待确认，后台第 800 毫秒提交订单。' '比如 `r1` 入队后等了 500 毫秒，HTTP 先返回待确认，后台在第 800 毫秒提交订单。'
+> Update-QaText '单独压满队列，确认新请求当场被拒绝。再让一个已入队请求等到时限，确认它带原请求号返回。记录 Tomcat 忙线程、队列深度和接口 P99，也就是 99% 的请求能在多长时间内返回。分别统计队列满、HTTP 等待超时、MQ 事务未知。' '用足够的准入流量压满队列，确认新请求当场被拒绝，再验证已入队请求到点后带原请求号返回。记录忙碌的 Tomcat 线程数、队列深度和 HTTP P99，也就是 99% 的请求能在多长时间内返回。另记从提交到订单确认的耗时，以及队列满、HTTP 等待超时和 MQ 事务未知的次数。'
+> Update-QaText '已有有效令牌就返回原令牌，保留原过期时间和剩余额度。需要签发新令牌时，确认库存还可抢、大闸已初始化且额度为正整数。' '看到售罄标记就直接拒绝。否则先查已有令牌，有效就返回原令牌，保留原过期时间和剩余额度。签发新令牌前，确认大闸已初始化且额度为正整数。'
+> Update-QaText 'Redis 已执行成功但应用收到超时，用户再领一次会读回仍有效的原令牌。' 'Redis 已执行成功但应用没收到响应时，只要活动还能领资格、原令牌也未过期，再领一次就会拿回原令牌。'
+> Update-QaText '单独验证用户和 IP 的高频申请会被各自的规则挡下。' '单独验证用户和 IP 的高频申请会被各自的规则挡下。接入一次性使用后，再用同一令牌提交两个不同请求号，核对只有先绑定的请求能继续下单。'
+> Update-QaText '下单 `POST` 由客户端按原请求号查或重试，代理保持对已转发下单请求的默认重试保护。' '保留 Nginx 对已发往上游的 `POST` 的默认重试保护，由客户端按原请求号查或重试。'
+> Update-QaText '同一时刻 A 扣一份后还剩 `4` 份，B 再扣一份后还剩 `3` 份。' '在同一时刻，实例 A 扣一份后还剩 `4` 份，实例 B 再扣一份后还剩 `3` 份。'
+> Update-QaText '桶容量约束短时突发，补充速率约束持续放行。' '桶里现有的额度决定这一下能放多少请求，补充速率决定长时间连续能放多少。'
+> Update-QaText '超时后靠请求流水查结果，异步库存扣减靠 `stock_consume_log` 确认证据。' '目标是让超时请求可按流水查结果。现有的 `stock_consume_log` 仍用于确认异步库存扣减是否提交。'
+> [IO.File]::WriteAllText($qaPath, $qaText, [Text.UTF8Encoding]::new($false))
+> Get-Item -LiteralPath $qaPath | Select-Object FullName, Length``
+>
+> Searched the web for `https://redis.io/docs/latest/develop/programmability/eval-intro/`
+>
+> Searched the web for `https://docs.oracle.com/javase/8/docs/api/java/util/concurrent/Future.html`
+>
+> - Ran `$qaPath = 'docs/qa/流量治理高价值优化说明.md'
+> $qaLines = Get-Content -LiteralPath $qaPath
+> for ($ln = 29; $ln -le 95; $ln++) { if ($qaLines[$ln-1] -match '^\d\.|^- |^比如|^\*\*全局|^下单入口') { '{0}: {1}' -f $ln, $qaLines[$ln-1] } }`
+>
+> - Ran ``$qaFile = (Resolve-Path -LiteralPath 'docs/qa/流量治理高价值优化说明.md').Path
+> $qaText = [IO.File]::ReadAllText($qaFile)
+> function Edit-Qa([string] $from, [string] $to) {
+>     if ([regex]::Matches($script:qaText, [regex]::Escape($from)).Count -ne 1) { throw "未能唯一定位待编辑文字：$from" }
+>     $script:qaText = $script:qaText.Replace($from, $to)
+> }
+> Edit-Qa '1. **先领资格。** 发布活动时' '1. **先领资格。** 发布活动时'
+> Edit-Qa '在现有线程池上加**等待时限**，在现有订单流水上加**请求幂等**。请求幂等就是同一次购买提交几遍，都认同一笔请求。' '补齐两件事。第一件是**队列背压**，后台忙时按容量拒绝新任务，已入队的请求也有等待时限。第二件是**请求幂等**，同一次购买提交几遍，都认同一笔请求。'
+> Edit-Qa '工作线程开始时，先写入并提交这条请求流水，记录购买参数和 `stockLogId`。只有抢到写入权的线程继续发半消息，遇到重复键的线程查回原流水。' '工作线程开始时，先写入并提交这条请求流水，记录购买参数和 `stockLogId`。写入成功才发半消息，遇到重复键就结束本次写入事务，再查回已有流水。'
+> Edit-Qa '查不到流水时，返回「暂未查到」。任务可能还没开始，客户端稍等再查或用原号重试。队列存在应用进程里，重启后未开始的任务可能丢失。已经登记却卡在待确认的请求，需要核查订单和 MQ 事务证据。若进程在发半消息前退出，Broker 手里没有消息可查，这种请求要从超时流水里找出来核查。' @'
+> 查不到流水时返回「暂未查到」。任务可能还没开始，客户端稍等再查或用原号重试。
+>
+> 队列存在应用进程里，重启后未开始的任务可能丢失。已经登记却卡在待确认的请求，需要核查订单和 MQ 事务。进程若在发半消息前退出，Broker 手里没有消息可查，这种请求要从超时流水里找出来核查。失败和库存回补以查到的事务证据为准。
+> '@
+> Edit-Qa '最终只有一条请求流水和一笔订单，且能查回原订单号。改数量重试同号应被拒绝。' '在原单能成功提交的测试里，最终只有一条请求流水和一笔订单，能查回原订单号。改数量重试同号应被拒绝。'
+> Edit-Qa '单独验证用户和 IP 的高频申请会被各自的规则挡下。接入一次性使用后，再用同一令牌提交两个不同请求号，核对只有先绑定的请求能继续下单。' '单独验证用户频控和 IP 频控。接入一次性使用后，再用同一令牌提交两个不同请求号，核对只有先绑定的请求能继续下单。'
+> Edit-Qa '给应用代理设置连接、读写超时，为应用返回 `pending` 留时间。代理的读超时约束两次读取之间的等待。保留 Nginx 对已发往上游的 `POST` 的默认重试保护，由客户端按原请求号查或重试。' '拒绝时可以返回 HTTP `429`，方便识别是网关限流。让应用的等待时限先于 Nginx 读超时到达，为 `pending` 响应留出时间。读超时按两次读取之间的间隔计。下单响应丢失时，由客户端按原请求号查询或重试，保留 Nginx 对已发往后端的 `POST` 的默认重试行为。'
+> Edit-Qa '按 `入口 + 活动` 存余额和上次补充时间，脚本用 Redis 的时间补充额度，最多补到设定的桶容量，有额度才扣一份。' '按 `入口 + 活动` 存余额和上次补充时间，脚本用 Redis 的 `TIME` 计算这段时间该补多少，最多补到设定的桶容量，余额够一份才扣。领资格另用申请侧的配额。'
+> Edit-Qa '用足量库存和有效用户压同一活动，保持两个实例的配置、流量和数据一致，只切换共享限流做对照。' '用足量库存和有效用户压同一活动，确认流量打到了两个实例，且测试流量未被 IP 限流提前挡住。保持两轮配置、流量和数据一致，只切换共享限流。'
+> Edit-Qa '按一段稳定时间窗口计算速率，并把窗口开始时桶里已有的额度算进短时突发上限。' '按一段稳定时间窗口计算速率。单看短时突发，放行数最多是窗口开始时的余额加上这段时间补进的额度。'
+> Edit-Qa '分别记录 Nginx IP 拒绝、本地限流、Redis 共享限流、队列满、待确认和成单数。' '分别记录 Nginx IP 拒绝、本地限流、Redis 共享限流、队列满、待确认和真实成单数。压测按业务状态分类，成单量以新增订单为准。'
+> [IO.File]::WriteAllText($qaFile, $qaText, [Text.UTF8Encoding]::new($false))``
+>
+> - Ran `$qa = Get-Content -LiteralPath 'docs/qa/流量治理高价值优化说明.md'
+> $qa | Select-Object -First 48
+> $qa | Select-Object -Skip 48
+> rg -n --max-columns 180 -g '*.sh' '(^| )-p |CONF_FILE=|redis:5.0' scripts/start-app.sh scripts/start-app2.sh scripts/start-redis.sh scripts/start-nginx.sh`
+>
+> - Ran ``$docPath = 'docs/qa/流量治理高价值优化说明.md'
+> $lines = Get-Content -LiteralPath $docPath
+> foreach ($range in @(@(15,17),@(31,43),@(54,74),@(80,108))) {
+>   for ($i=$range[0]; $i -le $range[1]; $i++) { '{0}: {1}' -f $i, $lines[$i-1] }
+> }
+> $refs=@('https://raw.githubusercontent.com/redis/redis/5.0/src/scripting.c','https://nginx.org/en/docs/http/ngx_http_proxy_module.html')
+> $refs | ForEach-Object -Parallel {
+>   $isRedis = $_ -like '*scripting.c'
+>   $body = (Invoke-WebRequest -Uri $_ -TimeoutSec 12).Content
+>   $match = if ($isRedis) { 'lua_replicate_commands|write commands not allowed after non deterministic' } else { 'requests with a.{0,140}<code>POST|non_idempotent' }
+>   $body -split "`n" | Select-String -Pattern $match -Context 0,2 | Select-Object -First 6 | ForEach-Object { $_.ToString() }
+> } -ThrottleLimit 2``
+>
+> - Ran `$doc='docs/qa/流量治理高价值优化说明.md'
+> $lines=Get-Content -LiteralPath $doc
+> foreach ($n in (31..36 + 59..65 + 86..90 + 103..109)) { '{0}: {1}' -f $n,$lines[$n-1] }
+> rg -n '^### S[2356] ' docs/roadmap/roadmap-v2.md`
+>
+> Searched the web for `https://redis.io/docs/latest/develop/programmability/eval-intro/`
+>
+> Searched the web for `https://redis.io/docs/latest/develop/programmability/lua-api/`
+>
+> - Ran ``$qaFile = (Resolve-Path -LiteralPath 'docs/qa/流量治理高价值优化说明.md').Path
+> $qaText = [IO.File]::ReadAllText($qaFile)
+> function Edit-Qa([string] $from, [string] $to) {
+>     if ([regex]::Matches($script:qaText, [regex]::Escape($from)).Count -ne 1) { throw "未能唯一定位待编辑文字：$from" }
+>     $script:qaText = $script:qaText.Replace($from, $to)
+> }
+> Edit-Qa '按项目演示配置，大闸和下单队列开启，图形验证码关闭，Redis 用 Lua 扣库存，RocketMQ 消费者异步同步 MySQL 库存。' '按项目演示配置，图形验证码关闭，发资格的大闸和下单队列开启。Redis 运行 Lua 脚本扣库存，之后由 RocketMQ 的消息消费者把扣减同步到 MySQL。'
+> Edit-Qa '向 RocketMQ Broker 发半消息，即先存进 Broker、等事务确认后才向消费者投递的消息。发送端在应用进程里回调成单逻辑' '向 RocketMQ 的消息服务器（Broker）发半消息。这条消息先存在 Broker，等订单事务确认提交才对消费者可见。发完半消息，应用进程里的 RocketMQ 客户端调用成单逻辑'
+> Edit-Qa '补齐两件事。第一件是**队列背压**，后台忙时按容量拒绝新任务，已入队的请求也有等待时限。第二件是**请求幂等**，同一次购买提交几遍，都认同一笔请求。等待到点只结束 HTTP 等待，已经开始的任务仍可能成单，所以两部分要一起做。复用现有线程池、数据库和事务消息，快的订单仍能当场返回结果。' '保留队列满时立即拒绝的做法，再给入队后的 HTTP 等待设时限。到点只结束等待，后台仍可能成单，所以还要做**请求幂等**，让同一次购买提交几遍都对应同一笔请求。这套方案沿用现有线程池和订单事务，处理得快的订单仍能当场返回结果。'
+> Edit-Qa '点下单时生成并保留一个请求号，比如 `r1`。遇到超时或断线，查询和重试都用 `r1`。' '点下单时在浏览器生成并保存 `requestId`，比如 `r1`。遇到超时或断线，查询和重试都用 `r1`，直到拿到明确结果。'
+> Edit-Qa '工作线程开始时，先写入并提交这条请求流水，记录购买参数和 `stockLogId`。写入成功才发半消息' '工作线程开始时，先写入并提交状态为 `1` 的请求流水，记录购买参数和 `stockLogId`。流水提交后才发半消息'
+> Edit-Qa '这段等待包含排队和执行，入队前的 Redis 查询、工作线程里的 MQ 和数据库调用各自设置超时。还可以给队列设单独的时限。' '这段等待包含排队和执行。入队前的 Redis、MySQL 查询和工作线程里的外部调用各自设置超时。队列可以设单独的排队时限。'
+> Edit-Qa '查不到流水时返回「暂未查到」。任务可能还没开始，客户端稍等再查或用原号重试。' '查不到流水时返回「暂未查到」，因为任务可能还没开始。页面收到待确认或连接超时时显示「订单确认中」，隔一段时间再查。有明确结果就停止查询，需要再次提交时沿用原号。'
+> Edit-Qa '比如 `r1` 入队后等了 500 毫秒，HTTP 先返回待确认，后台在第 800 毫秒提交订单。用户稍后查 `r1`，能拿到那一个订单号。' '比如 `r1` 入队后等了 500 毫秒，HTTP 先返回待确认，后台在第 800 毫秒提交订单。用户稍后查 `r1`，服务端从这笔请求的库存流水上找到 `orderId`，把它返回给页面。'
+> Edit-Qa '改数量重试同号应被拒绝。消息收敛后，核对订单购买量与 Redis、MySQL 库存的扣减量。' '同号换数量应被拒绝，其他用户用 `r1` 查询时应查不到这笔订单。等异步扣减处理完，再核对订单购买量与 Redis、MySQL 库存的扣减量。'
+> Edit-Qa '用户 `9` 连点十次，每次请求都成功的话，额度变成 `490`，Redis 最后只留下第十个令牌。' '用户 `9` 连续申请十次，十次都发成功的话，额度变成 `490`，Redis 只留下最后写入的令牌。'
+> Edit-Qa '原先分开的扣减、写入和设置过期也能在一次请求里走完。' '原先分开的扣减、写入和设置过期也能在一次 Redis 调用里完成。'
+> Edit-Qa '验证登录后，按活动与用户限制申请频率，先挡住反复点击，再校验 `promoId` 对应商品 `itemId` 且活动进行中。' '验证登录后，在 Redis 里按 `promoId + userId` 限制申请频率，可以复用第三项的令牌桶逻辑，用单独的键和配额。通过频控后，再核对 `promoId` 和 `itemId` 属于同一活动且当时能领资格。'
+> Edit-Qa 'Redis 已执行成功但应用没收到响应时，只要活动还能领资格、原令牌也未过期，再领一次就会拿回原令牌。' 'Redis 执行成功但应用没收到响应时，活动仍开放、商品未售罄且令牌有效，再领一次就会拿回原令牌。'
+> Edit-Qa '现有下单只对比令牌字符串，同一个令牌在有效期内仍可多次使用。' '现有下单的令牌校验只比较字符串，同一个令牌在有效期内仍可多次使用。'
+> Edit-Qa '确认只有一个新令牌，计数停在 `0`。' '确认只有一个新令牌，计数停在 `0`，已经领到令牌的用户仍能拿回原令牌。'
+> Edit-Qa '拒绝时可以返回 HTTP `429`，方便识别是网关限流。让应用的等待时限先于 Nginx 读超时到达，为 `pending` 响应留出时间。读超时按两次读取之间的间隔计。下单响应丢失时，由客户端按原请求号查询或重试，保留 Nginx 对已发往后端的 `POST` 的默认重试行为。' '让外部访问统一经过 Nginx，应用端口留给内部访问。限流时可返回 HTTP `429`，方便识别是网关拒绝。代理设置连接、读写超时，给应用完成准入检查并返回 `pending` 留够时间。读超时按两次读取之间的间隔计。已转发下单 `POST` 的重试交给客户端，保留 Nginx 的默认保护。'
+> Edit-Qa '多台应用' '多台应用'
+> [IO.File]::WriteAllText($qaFile, $qaText, [Text.UTF8Encoding]::new($false))``
+>
+> - Ran ``$qaFile = (Resolve-Path -LiteralPath 'docs/qa/流量治理高价值优化说明.md').Path
+> $qaText = [IO.File]::ReadAllText($qaFile)
+> function Edit-Qa([string] $from, [string] $to) {
+>     if ([regex]::Matches($script:qaText, [regex]::Escape($from)).Count -ne 1) { throw "未能唯一定位待编辑文字：$from" }
+>     $script:qaText = $script:qaText.Replace($from, $to)
+> }
+> Edit-Qa '按项目演示配置，大闸和下单队列开启，图形验证码关闭，Redis 用 Lua 扣库存，RocketMQ 消费者异步同步 MySQL 库存。' '按项目演示配置，图形验证码关闭，发资格的大闸和下单队列开启。双实例部署时，Nginx 把请求转给其中一个 Java 应用，两边共用 Redis、MySQL 和 RocketMQ。'
+> Edit-Qa '向 RocketMQ Broker 发半消息，即先存进 Broker、等事务确认后才向消费者投递的消息。发送端在应用进程里回调成单逻辑' '向 RocketMQ 的消息服务器（Broker）发半消息。这条消息先存在 Broker，等订单事务确认提交后才对消费者可见。发完半消息，应用进程里的 RocketMQ 客户端调用成单逻辑'
+> Edit-Qa '补齐两件事。第一件是**队列背压**，后台忙时按容量拒绝新任务，已入队的请求也有等待时限。第二件是**请求幂等**，同一次购买提交几遍，都认同一笔请求。等待到点只结束 HTTP 等待，已经开始的任务仍可能成单，所以两部分要一起做。复用现有线程池、数据库和事务消息，快的订单仍能当场返回结果。' '队列满时直接拒绝，入队后给 HTTP 等待设时限。到点只结束等待，后台仍可能成单，所以还要做**请求幂等**，让同一次购买提交几遍都对应同一笔请求。这套方案沿用现有线程池和订单事务，处理得快的订单仍能当场返回结果。'
+> Edit-Qa '点下单时生成并保留一个请求号，比如 `r1`。遇到超时或断线，查询和重试都用 `r1`。' '点下单时，浏览器先生成并保存一个请求号，例如 `r1`。遇到超时或断线，查询和重试都用 `r1`，直到拿到明确结果。'
+> Edit-Qa '工作线程开始时，先写入并提交这条请求流水，记录购买参数和 `stockLogId`。写入成功才发半消息' '工作线程开始时，先写入并提交状态为 `1` 的请求流水，记录购买参数和 `stockLogId`。流水提交后才发半消息'
+> Edit-Qa '这段等待包含排队和执行，入队前的 Redis 查询、工作线程里的 MQ 和数据库调用各自设置超时。还可以给队列设单独的时限。' '这段等待包含排队和执行。入队前的 Redis、MySQL 查询和工作线程里的外部调用各自设置超时。队列可以设单独的排队时限。'
+> Edit-Qa '查不到流水时返回「暂未查到」。任务可能还没开始，客户端稍等再查或用原号重试。' '查不到流水时返回「暂未查到」，因为任务可能还没开始。页面收到待确认或自身连接超时时显示「订单确认中」，隔一段时间再查。有明确结果就停止查询，需要再次提交时沿用原号。'
+> Edit-Qa '用户稍后查 `r1`，能拿到那一个订单号。' '用户稍后查 `r1`，服务端从这笔请求的库存流水上找到 `orderId`，把它返回给页面。'
+> Edit-Qa '改数量重试同号应被拒绝。消息收敛后，核对订单购买量与 Redis、MySQL 库存的扣减量。' '同号换数量应被拒绝，其他用户用 `r1` 查询时应查不到这笔订单。等异步扣减处理完，再核对订单购买量与 Redis、MySQL 库存的扣减量。'
+> Edit-Qa '用户 `9` 连点十次，每次请求都成功的话，额度变成 `490`，Redis 最后只留下第十个令牌。' '用户 `9` 连续申请十次，十次都发成功的话，额度变成 `490`，Redis 只留下最后写入的令牌。'
+> Edit-Qa '原先分开的扣减、写入和设置过期也能在一次请求里走完。' '原先分开的扣减、写入和设置过期也能在一次 Redis 调用里完成。'
+> Edit-Qa '验证登录后，按活动与用户限制申请频率，先挡住反复点击，再校验 `promoId` 对应商品 `itemId` 且活动进行中。' '验证登录后，先在 Redis 按 `promoId + userId` 限制申请频率，挡住反复点击。通过后再核对活动和商品是否对应、活动是否正在进行。'
+> Edit-Qa '有' '有'``
+>
+> - Ran ``$docPath = (Resolve-Path -LiteralPath 'docs/qa/流量治理高价值优化说明.md').Path
+> $text = [IO.File]::ReadAllText($docPath)
+> $edits = @(
+>   @('按项目演示配置，大闸和下单队列开启，图形验证码关闭，Redis 用 Lua 扣库存，RocketMQ 消费者异步同步 MySQL 库存。', '按演示配置，图形验证码关闭，秒杀大闸和下单队列开启。双实例部署时，Nginx 把请求转给其中一个 Java 应用，两边共用 Redis、MySQL 和 RocketMQ。'),
+>   @('工作线程在 MySQL 创建 `stock_log` 库存流水，向 RocketMQ Broker 发半消息，即先存进 Broker、等事务确认后才向消费者投递的消息。发送端在应用进程里回调成单逻辑，先经 Redis Lua 扣库存，再在 MySQL 同一个事务里写订单、更新销量和流水成功状态。订单提交后，消息消费者另开一个 MySQL 事务，凭 `stock_log_id` 去重并同步库存。', '工作线程在 MySQL 的 `stock_log` 表登记这笔下单，拿到库存流水号 `stockLogId`，再向 RocketMQ 的消息服务器（Broker）发半消息。发完半消息，应用里的 RocketMQ 客户端调用成单逻辑，先通过 Redis Lua 扣库存，再在 MySQL 的订单事务里写订单、更新销量并把流水标为成功。Broker 确认事务提交后，消费者才收到消息，并在另一个 MySQL 事务里按 `stock_log_id` 去重、同步库存。'),
+>   @('补齐两件事。第一件是**队列背压**，后台忙时按容量拒绝新任务，已入队的请求也有等待时限。第二件是**请求幂等**，同一次购买提交几遍，都认同一笔请求。等待到点只结束 HTTP 等待，已经开始的任务仍可能成单，所以两部分要一起做。复用现有线程池、数据库和事务消息，快的订单仍能当场返回结果。', '保留队列满时立即拒绝的做法，再给入队后的 HTTP 等待设时限。到点只结束等待，后台仍可能成单，所以还要做**请求幂等**，让同一次购买提交几遍都对应同一笔请求。这套方案沿用现有线程池和订单事务，处理得快的订单仍能当场返回结果。'),
+>   @('点下单时生成并保留一个请求号，比如 `r1`。遇到超时或断线，查询和重试都用 `r1`。', '点下单时，浏览器先生成并保存一个请求号，例如 `r1`。遇到超时、断线或再次点击，查询和重试都用 `r1`，直到拿到明确结果。'),
+>   @('工作线程开始时，先写入并提交这条请求流水，记录购买参数和 `stockLogId`。写入成功才发半消息', '工作线程开始时，先写入并提交状态为 `1` 的请求流水，记录购买参数和 `stockLogId`。流水提交后才发半消息'),
+>   @('这段等待包含排队和执行，入队前的 Redis 查询、工作线程里的 MQ 和数据库调用各自设置超时。还可以给队列设单独的时限。', '这段等待包含排队和执行。入队前的 Redis、MySQL 查询和工作线程里的外部调用各自设置超时。还可以给队列设单独的排队时限。'),
+>   @('查不到流水时返回「暂未查到」。任务可能还没开始，客户端稍等再查或用原号重试。', '查不到流水时返回「暂未查到」，因为任务可能还没开始。页面收到待确认或连接超时时显示「订单确认中」，隔一段时间再查。有明确结果就停止查询，需要重新提交时沿用原号。'),
+>   @('用户稍后查 `r1`，能拿到那一个订单号。', '用户稍后查 `r1`，服务端从这笔请求的库存流水上找到 `orderId`，把它返回给页面。'),
+>   @('改数量重试同号应被拒绝。消息收敛后，核对订单购买量与 Redis、MySQL 库存的扣减量。', '同号换数量应被拒绝，其他用户用 `r1` 查询时也查不到这笔订单。等异步扣减处理完，再核对订单购买量与 Redis、MySQL 库存的扣减量。'),
+>   @('用户 `9` 连点十次，每次请求都成功的话，额度变成 `490`，Redis 最后只留下第十个令牌。', '用户 `9` 连续申请十次，十次都发成功的话，额度变成 `490`，Redis 只留下最后写入的令牌。'),
+>   @('原先分开的扣减、写入和设置过期也能在一次请求里走完。', '原先分开的扣减、写入和设置过期也能在一次 Redis 调用里完成。'),
+>   @('验证登录后，按活动与用户限制申请频率，先挡住反复点击，再校验 `promoId` 对应商品 `itemId` 且活动进行中。', '验证登录后，先在 Redis 里按 `promoId + userId` 限制申请频率，挡住高频请求。通过后再核对活动和商品是否对应、活动是否正在进行。'),
+>   @('否则先查已有令牌，有效就返回原令牌，保留原过期时间和剩余额度。', '否则先查已有令牌。还有剩余有效期就返回原令牌，保留原过期时间和剩余额度。'),
+>   @('脚本执行期间，其他请求要等它完成才能读写这些键。脚本中途报错时，前面成功的写入可能保留。', 'Redis 不会因为 Lua 报错而撤销前面成功的写入。'),
+>   @('同号重试查原单，换号使用已绑定的令牌则拒绝。要限制同一用户整个活动只买一次，还要按用户和活动加业务约束。失败后何时释放资格，随库存恢复一起设计。', '同号重试查原单，换号使用已绑定的令牌则拒绝。资格在原有效期内保留绑定，重复领取时提示已使用。要限制同一用户整个活动只买一次，还要按用户和活动加业务约束。明确失败后何时释放资格，随库存恢复一起设计。'),
+>   @('确认只有一个新令牌，计数停在 `0`。', '确认只有一个新令牌，计数停在 `0`，已领取且未使用的用户仍能拿回原令牌。'),
+>   @('拒绝时可以返回 HTTP `429`，方便识别是网关限流。让应用的等待时限先于 Nginx 读超时到达，为 `pending` 响应留出时间。读超时按两次读取之间的间隔计。下单响应丢失时，由客户端按原请求号查询或重试，保留 Nginx 对已发往后端的 `POST` 的默认重试行为。', '对外流量统一经 Nginx，应用端口留给内部访问。限流返回 HTTP `429`，便于识别网关拒绝。为代理配置连接、读写超时，给应用完成准入检查并返回 `pending` 留够时间。读超时按两次读取之间的间隔计。保留 Nginx 对已发往后端的 `POST` 的默认保护，响应丢失时由客户端按原请求号查或重试。'),
+>   @('Redis 限流调用超时或不可用时，新下单快速返回服务繁忙，并单独记录依赖错误。这样做会暂时少接一些正常订单，能守住共享下游的容量。', '每笔走到这一层的新请求多一次 Redis 调用。Redis 限流调用超时或不可用时，新下单快速返回服务繁忙，并单独记录依赖错误。故障期间少接一些订单，换取对共享下游的保护。')
+> )
+> foreach ($edit in $edits) {
+>     if ([regex]::Matches($text, [regex]::Escape($edit[0])).Count -ne 1) { throw "未能唯一定位：$($edit[0])" }
+>     $text = $text.Replace($edit[0], $edit[1])
+> }
+> [IO.File]::WriteAllText($docPath, $text, [Text.UTF8Encoding]::new($false))``
+>
+> - Ran `$file = 'docs/qa/流量治理高价值优化说明.md'
+> $docLines = Get-Content -LiteralPath $file
+> $docLines | Select-Object -First 46
+> $docLines | Select-Object -Skip 46 -First 39
+> $docLines | Select-Object -Skip 85`
+>
+> - Ran ``$notePath = (Resolve-Path -LiteralPath 'docs/qa/流量治理高价值优化说明.md').Path
+> $note = [IO.File]::ReadAllText($notePath)
+> $changes = @(
+>   @('按演示配置，图形验证码关闭，秒杀大闸和下单队列开启。', '按演示配置，图形验证码关闭，秒杀大闸和下单队列开启。库存走 `lua + mq-async-sync=true`，即 Redis 先扣，MySQL 库存随后由消息消费者同步。'),
+>   @('队列存在应用进程里，重启后未开始的任务可能丢失。', '流水在任务开始时写入，队列满而被拒绝的提交可以直接用原号再试。队列存在应用进程里，重启后未开始的任务可能丢失。'),
+>   @('Redis 不会因为 Lua 报错而撤销前面成功的写入。', 'Lua 中途报错时，前面已经成功的写入会保留。'),
+>   @('在隔离环境分别模拟写入明确失败、Redis 执行成功但应用没收到响应。前者检查额度和令牌键，后者重试检查是否读回原令牌、额度是否只扣一次。', '在隔离环境分别模拟写令牌失败和扣额度失败，核对这两种情况下都没有留下新令牌，额度也没有少。再模拟 Redis 执行成功但应用没收到响应，重试应读回原令牌，额度只扣一次。'),
+>   @('保留 Nginx 对已发往后端的 `POST` 的默认保护，响应丢失时由客户端按原请求号查或重试。', '下单 `POST` 已转发后，响应丢失时由客户端按原请求号查询或重试。'),
+>   @('领资格另用申请侧的配额。比如活动 `7`', '领资格另用申请侧的配额。获准后队列满也按一次入口放行统计，因为配额衡量的是请求数。比如活动 `7`')
+> )
+> foreach ($change in $changes) {
+>     if ([regex]::Matches($note, [regex]::Escape($change[0])).Count -ne 1) { throw "未能定位：$($change[0])" }
+>     $note = $note.Replace($change[0], $change[1])
+> }
+> [IO.File]::WriteAllText($notePath, $note, [Text.UTF8Encoding]::new($false))``
+>
+> - Ran ``$qaPath = (Resolve-Path -LiteralPath 'docs/qa/流量治理高价值优化说明.md').Path
+> $qaText = [IO.File]::ReadAllText($qaPath)
+> $qaEdits = @(
+>   @('到了就返回 `pending + requestId`。这段等待包含排队和执行。', '到了就返回 `pending + requestId`。MQ 事务结果暂时未知时也返回这个格式，页面用同一套查询流程。这段等待包含排队和执行。'),
+>   @('`status=2` 且关联订单已提交时返回订单号，`status=3` 返回已确认失败，`status=1` 返回待确认。查不到流水时返回「暂未查到」，因为任务可能还没开始。页面收到待确认或连接超时时显示「订单确认中」，隔一段时间再查。有明确结果就停止查询，需要重新提交时沿用原号。', @'
+> 页面收到待确认或连接超时时显示「订单确认中」，隔一段时间再查。收到成功或明确失败就停止查询。需要重新提交时沿用原号。
+>
+> | 查询看到的数据 | 接口返回什么 |
+> | --- | --- |
+> | `status=2`，已关联提交的订单 | 成功，带原 `orderId` |
+> | `status=3`，已确认订单事务回滚 | 明确失败 |
+> | `status=1`，已登记但还没确认 | 待确认，稍后再查 |
+> | 当前用户暂时查不到这笔流水 | 暂未查到，任务可能还在队列中 |
+> '@),
+>   @('发放验收通过且下单能按 `requestId` 查结果后，可以先在 MySQL 登记下单流水，再用 Lua 把令牌的使用权绑定到该请求号。', '发放验收通过且下单能按 `requestId` 查结果后，可以先在 MySQL 登记下单流水，再用 Lua 校验令牌并绑定到该请求号。比如 `T1` 首次被 `r1` 使用，Redis 就在令牌的原有效期内记住 `T1` 已绑定 `r1`。'),
+>   @('资格在原有效期内保留绑定，重复领取时提示已使用。', '原有效期内重复领取时提示资格已使用。'),
+>   @('领资格另用申请侧的配额。获准后队列满也按一次入口放行统计，因为配额衡量的是请求数。比如活动 `7` 桶满有 `5` 份，每秒补 `5` 份。在同一时刻，实例 A 扣一份后还剩 `4` 份，实例 B 再扣一份后还剩 `3` 份。桶里现有的额度决定这一下能放多少请求，补充速率决定长时间连续能放多少。每笔走到这一层的新请求多一次 Redis 调用。Redis 限流调用超时或不可用时，新下单快速返回服务繁忙，并单独记录依赖错误。故障期间少接一些订单，换取对共享下游的保护。', @'
+> 领资格用独立的桶和配额。获准后队列满也按一次入口放行统计，因为配额数的是放行请求。
+>
+> 比如活动 `7` 桶满有 `5` 份，每秒补 `5` 份。两个请求同时到达，实例 A 先扣一份后还剩 `4` 份，实例 B 再扣一份后还剩 `3` 份。桶里现有的额度决定眼下一下子能放多少，补充速率决定长时间能放多少。
+>
+> 每笔走到这一层的新请求多一次 Redis 调用。Redis 限流调用超时或不可用时，新下单快速返回服务繁忙，并单独记录依赖错误。故障期间少接一些订单，换取对共享下游的保护。
+> '@),
+>   @('单独模拟 Redis 限流调用超时，确认新单快拒且未进入订单事务。', '单独模拟同一 IP 超过代理配额，确认返回 `429` 且请求没有送到 Java。再模拟 Redis 限流调用超时，确认新单快速返回繁忙且未进入订单事务。')
+> )
+> foreach ($qaEdit in $qaEdits) {
+>     $qaFound = [regex]::Matches($qaText, [regex]::Escape($qaEdit[0])).Count
+>     if ($qaFound -ne 1) { throw "待编辑段落的匹配数应为 1，实际为 $qaFound。" }
+>     $qaText = $qaText.Replace($qaEdit[0], ($qaEdit[1] -replace '\r\n', "`n"))
+> }
+> $qaText = $qaText.Replace('决定眼下一下子能放多少', '决定眼下能立即放行多少')
+> [IO.File]::WriteAllText($qaPath, $qaText, [Text.UTF8Encoding]::new($false))``
+>
+> - Ran `$doc = 'docs/qa/流量治理高价值优化说明.md'
+> $lines = Get-Content -LiteralPath $doc -Encoding utf8
+> for ($n = 29; $n -le $lines.Count; $n++) { '{0,3} {1}' -f $n, $lines[$n - 1] }`
+>
+> - Ran ``$path = 'docs/qa/流量治理高价值优化说明.md'
+> $lines = Get-Content -LiteralPath $path
+> for ($line = 56; $line -le 87; $line++) { '{0}: {1}' -f $line, $lines[$line - 1] }
+> rg -n -A 7 'CREATE TABLE `stock_log`' sql/miaosha.sql
+> rg -n '^[ \t]+(round-robin|weight|proxy_next_upstream|proxy_pass|\s*server)|limit_req|limit_conn' nginx/nginx-scale.conf``
+>
+> - Ran ``$qaPath = (Resolve-Path -LiteralPath 'docs/qa/流量治理高价值优化说明.md').Path
+> $qaText = [IO.File]::ReadAllText($qaPath)
+> $qaEdits = @(
+>   @('MQ 事务结果暂时未知时也返回这个格式，页面用同一套查询流程。这段等待包含排队和执行。', 'MQ 事务结果暂时未知时也返回这个格式，页面用同一套查询流程。时限内确认成功的，直接返回订单号。这段等待包含排队和执行。'),
+>   @('页面收到待确认或连接超时时显示「订单确认中」，隔一段时间再查。收到成功或明确失败就停止查询。需要重新提交时沿用原号。', '页面收到待确认或连接超时时显示「订单确认中」，拉开查询间隔，避免等待中的用户同时刷查单接口。收到成功或明确失败就停止查询。需要重新提交时沿用原号。'),
+>   @('用足够的准入流量压满队列，确认新请求当场被拒绝，再验证已入队请求到点后带原请求号返回。', '在测试环境把限流参数调到足以压满队列，用相同负载对比改造前后。确认新请求在队列满时当场被拒绝，已入队请求到点后带原请求号返回。'),
+>   @('对于', '对于'),
+>   @('通过后再核对活动和商品是否对应、活动是否正在进行。IP 频控交给 Nginx。Java 生成候选 UUID，把它连同售罄键、大闸键、该用户的令牌键和有效期传给 Lua。', '核对活动与商品是否对应、活动是否正在进行，按真实活动编号计数。IP 频控交给 Nginx。Java 生成候选 UUID，把它连同 `promo_item_stock_invalid_{itemId}` 售罄键、大闸键、该用户的令牌键和有效期传给 Lua。'),
+>   @('验证登录后，先在 Redis 里按 `promoId + userId` 限制申请频率，挡住高频请求。核对活动与商品是否对应、活动是否正在进行，按真实活动编号计数。', '验证登录后，核对活动与商品是否对应、活动是否正在进行。再用核实过的 `promoId + userId` 在 Redis 限制领令牌的频率，挡住同一用户对同一活动的高频请求。'),
+>   @('保留原过期时间和剩余额度。签发新令牌前，确认大闸已初始化且额度为正整数。', '保留原过期时间和剩余额度。签发新令牌前，确认大闸已初始化且额度为正整数。'),
+>   @('收到响应时，只要活动还能领资格、原令牌也未过期，再领一次就会拿回原令牌。', '收到响应时，只要再次申请通过校验、原令牌也未过期，就会拿回原令牌。'),
+>   @('按可信的客户端 IP 计数，考虑多个人共用公网出口的情况。', '按可信的客户端 IP 计数，给多人共用同一个公网出口留出余量。'),
+>   @('按 `入口 + 活动` 存余额和上次补充时间，脚本用 Redis 的 `TIME` 计算这段时间该补多少，最多补到设定的桶容量，余额够一份才扣。', 'Redis 按 `入口 + 活动` 存余额和上次补充时间。脚本用 Redis 的 `TIME` 计算该补多少额度，最多补到设定的桶容量，余额够一份才扣。项目的 Redis 5.0 演示环境里，用 `TIME` 后还要写数据时，脚本开头调用 `redis.replicate_commands()`，让 Redis 复制实际执行的写命令。'),
+>   @('· [Redis 脚本中使用 TIME](https://redis.io/docs/latest/develop/programmability/eval-intro/#replicating-commands-instead-of-scripts)', '· [Redis 5.0 启动配置](../../scripts/start-redis.sh) · [Lua 写入复制说明](https://redis.io/docs/latest/develop/programmability/eval-intro/#replicating-commands-instead-of-scripts)')
+> )
+> foreach ($qaEdit in $qaEdits) {
+>     if ($qaEdit[0] -ceq $qaEdit[1]) { continue }
+>     if ([regex]::Matches($qaText, [regex]::Escape($qaEdit[0])).Count -ne 1) { throw "未能唯一定位待编辑文字：$($qaEdit[0])" }
+>     $qaText = $qaText.Replace($qaEdit[0], $qaEdit[1])
+> }
+> [IO.File]::WriteAllText($qaPath, $qaText, [Text.UTF8Encoding]::new($false))``
+>
+> - Ran ``$md = (Resolve-Path -LiteralPath 'docs/qa/流量治理高价值优化说明.md').Path
+> $utf8 = [System.Text.UTF8Encoding]::new($false, $true)
+> $body = [System.IO.File]::ReadAllText($md, $utf8)
+> $headings = [regex]::Matches($body, '(?m)^## (.+)$') | ForEach-Object { $_.Groups[1].Value }
+> $anchors = $headings | ForEach-Object { ($_ -replace '[^\p{L}\p{N}\s_-]', '') -replace ' ', '-' }
+> $links = [regex]::Matches($body, '\]\(([^)]+)\)') | ForEach-Object { $_.Groups[1].Value }
+> $localLinks = @($links | Where-Object { $_ -notmatch '^https?://' })
+> $docDir = [System.IO.Path]::GetDirectoryName($md)
+> foreach ($link in $localLinks) {
+>     if ($link.StartsWith('#')) {
+>         if ($link.Substring(1) -notin $anchors) { throw "文内锚点不存在：$link" }
+>     } elseif (-not (Test-Path -LiteralPath (Join-Path $docDir ($link -split '#')[0]) -PathType Leaf)) {
+>         throw "仓库链接不存在：$link"
+>     }
+> }
+> if ($body -match '(?m)[\t ]+$') { throw '检查到行尾空白' }
+> foreach ($section in @('目前卡在哪里', '怎么改，为什么选它', '预期效果和验收', '面试时可以这样讲')) {
+>     if ([regex]::Matches($body, [regex]::Escape($section)).Count -ne 3) { throw "三项优化的小节不齐：$section" }
+> }
+> $urls = @($links | Where-Object { $_ -match '^https://' } | Sort-Object -Unique)
+> $linksChecked = $urls | ForEach-Object -Parallel {
+>     try {
+>         $response = Invoke-WebRequest -Uri $_ -TimeoutSec 10
+>         $anchor = ($_ -split '#', 2 | Select-Object -Skip 1)
+>         $exists = -not $anchor -or $response.Content.Contains('id="' + $anchor + '"')
+>         [pscustomobject]@{ Address = $_; Status = [int]$response.StatusCode; Anchor = $exists }
+>     } catch { [pscustomobject]@{ Address = $_; Status = $_.Exception.Message; Anchor = $false } }
+> } -ThrottleLimit 8
+> $linksChecked | Format-Table -AutoSize
+> $baseline = git -c core.quotepath=false status --short --untracked-files=all -- docs/qa
+> [pscustomobject]@{ Path=$md; Lines=($body -split "`n").Count; LocalLinksChecked=$localLinks.Count; ExternalLinksChecked=$urls.Count; GitStatus=$baseline } | Format-List
+> if (@($linksChecked | Where-Object { $_.Status -ne 200 -or -not $_.Anchor }).Count -ne 0) { throw '有官方资料链接需核对' }``
+>
+> - Ran ``$qaPath = (Resolve-Path -LiteralPath 'docs/qa/流量治理高价值优化说明.md').Path
+> $qaText = [IO.File]::ReadAllText($qaPath, [Text.UTF8Encoding]::new($false, $true))
+> $edits = @(
+>     @('按工作区的三态响应，`success` 表示订单已提交，MySQL 库存同步可能仍在路上。', '按工作区的三态响应，`success` 表示订单已提交，MySQL 库存同步可能仍在路上。订单事务明确回滚时，应用用事务回调尝试把已扣的库存加回 Redis。'),
+>     @('限流返回 HTTP `429`，便于识别网关拒绝。为代理配置连接、读写超时，给应用完成准入检查并返回 `pending` 留够时间。', '用 `limit_req_status` 和 `limit_conn_status` 把网关拒绝设为 HTTP `429`。配置代理的连接、读写超时，给应用完成准入检查并返回 `pending` 留够时间。'),
+>     @('把 Guava 的 `5` 放进应用配置，继续在 `/order/createorder` 入口用 `tryAcquire()`。认证后，原请求直接查流水。', '把 Guava 的 `5` 放进应用配置，继续在 `/order/createorder` 入口用 `tryAcquire()`。拿到许可后先验证登录，再查原请求的流水。'),
+>     @('两个请求同时到达，实例 A 先扣一份后还剩 `4` 份，实例 B 再扣一份后还剩 `3` 份。', '两个请求几乎同时到达，先后扣一份，实例 A 看到余额从 `5` 变成 `4`，实例 B 看到从 `4` 变成 `3`。')
+> )
+> foreach ($edit in $edits) {
+>     if ([regex]::Matches($qaText, [regex]::Escape($edit[0])).Count -ne 1) { throw "待编辑段落不唯一：$($edit[0])" }
+>     $qaText = $qaText.Replace($edit[0], $edit[1])
+> }
+> [IO.File]::WriteAllText($qaPath, $qaText, [Text.UTF8Encoding]::new($false))
+> $anchors = [regex]::Matches($qaText, '(?m)^## (.+)$') | ForEach-Object { ($_.Groups[1].Value -replace '[^\p{L}\p{N}\s_-]', '') -replace ' ', '-' }
+> $links = [regex]::Matches($qaText, '\]\(([^)]+)\)') | ForEach-Object { $_.Groups[1].Value }
+> $localLinks = @($links | Where-Object { $_ -notmatch '^https?://' })
+> foreach ($link in $localLinks) {
+>     if ($link.StartsWith('#')) {
+>         if ($link.Substring(1) -notin $anchors) { throw "文内锚点不存在：$link" }
+>     } elseif (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $qaPath) ($link -split '#')[0]) -PathType Leaf)) {
+>         throw "仓库链接不存在：$link"
+>     }
+> }
+> if ($qaText -match '(?m)[\t ]+$') { throw '存在行尾空白' }
+> foreach ($section in @('目前卡在哪里', '怎么改，为什么选它', '预期效果和验收', '面试时可以这样讲')) {
+>     if ([regex]::Matches($qaText, [regex]::Escape($section)).Count -ne 3) { throw "三项优化的小节不齐：$section" }
+> }
+> "核对通过：3 个优化章节，$($localLinks.Count) 个文内或仓库链接。"
+> git -c core.quotepath=false status --short --untracked-files=all -- docs/qa``
+>
+> Tool call
+>
+> Tool: open_in_codex
+> Status: completed
+>
+> - Ran ``$sources = @(
+>   @{ name='脚本复制的官方说明'; url='https://redis.io/docs/latest/develop/programmability/eval-intro/'; pattern='Redis 5\.0|default replication|default mode|Redis 7\.0|effects replication is the default' },
+>   @{ name='Redis 5.0 默认配置'; url='https://raw.githubusercontent.com/redis/redis/5.0/redis.conf'; pattern='lua-replicate-commands|lua-time-limit' },
+>   @{ name='Redis 5.0 脚本实现'; url='https://raw.githubusercontent.com/redis/redis/5.0/src/scripting.c'; pattern='server.lua_replicate_commands\s*=\s*[01]|Write commands not allowed' }
+> )
+> $sources | ForEach-Object -Parallel {
+>   $source = $_
+>   $body = (Invoke-WebRequest -Uri $source.url -TimeoutSec 10).Content
+>   $source.name
+>   $body -split "`n" | Where-Object { $_ -match $source.pattern -and $_.Length -lt 1500 } | Select-Object -First 12
+> } -ThrottleLimit 3``
+>
+> - Ran `$doc = 'docs/qa/流量治理高价值优化说明.md'
+> Get-Content -LiteralPath $doc -Encoding utf8 | Select-Object -First 58
+> git -c core.quotepath=false status --short --untracked-files=all -- $doc`
+>
+> - Ran ``$qaPath = (Resolve-Path -LiteralPath 'docs/qa/流量治理高价值优化说明.md').Path
+> $utf8 = [Text.UTF8Encoding]::new($false, $true)
+> $qa = [IO.File]::ReadAllText($qaPath, $utf8)
+> function Replace-Once([string]$before, [string]$after) {
+>     if ([regex]::Matches($script:qa, [regex]::Escape($before)).Count -ne 1) { throw "未能唯一匹配：$before" }
+>     $script:qa = $script:qa.Replace($before, $after)
+> }
+> Replace-Once '项目的 Redis 5.0 演示环境里，用 `TIME` 后还要写数据时，脚本开头调用 `redis.replicate_commands()`，让 Redis 复制实际执行的写命令。' '脚本在同一次执行里写回扣减后的余额和时间。给桶设空闲过期时间，至少覆盖从空桶补到满桶的时间，防止长期不用的键越积越多。演示用的 Redis 5.0 默认复制脚本执行的写命令，支持在同一个脚本里先读 `TIME` 再写数据。'
+> Replace-Once '下单 `POST` 已转发后，响应丢失时由客户端按原请求号查询或重试。' '保持已转发的下单 `POST` 由客户端负责重试。响应丢失后，页面先用原请求号查询。'
+> Replace-Once '[路线图 S5](../roadmap/roadmap-v2.md)' '[路线图 S5](../roadmap/roadmap-v2.md#s5--可观测性限流与性能工程p1但对最终项目必做)'
+> Replace-Once '[路线图压测口径](../roadmap/roadmap-v2.md)' '[路线图压测口径](../roadmap/roadmap-v2.md#s6--可靠性实验压测与交付验收p0)'
+> Replace-Once '在隔离环境让 MQ 或 MySQL 变慢。在测试环境把限流参数调到足以压满队列，用相同负载对比改造前后。' '在隔离环境让 MQ 或 MySQL 变慢，把测试用的限流阈值调到足以压满队列，再用同样的负载对比改造前后。'
+> Replace-Once '先验收 Lua 发放与频控，再把一次性资格的使用和原请求号接起来。用大闸剩余值、返回的令牌和有效期验收。' '先上线可复用的令牌发放，再接上频控和一次性使用。先核对令牌值、大闸剩余量和到期时间，再用原请求号覆盖使用后的重试。'.Replace('上线','实现')
+> [IO.File]::WriteAllText($qaPath, $qa, $utf8)
+> $front = Get-Content -LiteralPath 'html/getitem.html' -Encoding utf8
+> $front[155..167]
+> rg -n '^### S[2356]|^## ' 'docs/roadmap/roadmap-v2.md' 'docs/qa/流量治理高价值优化说明.md'``
+>
+> - Ran `$doc = 'docs/qa/流量治理高价值优化说明.md'
+> $lines = Get-Content -LiteralPath $doc -Encoding utf8
+> $lines | Select-Object -Skip 57
+>
+> git -c core.quotepath=false status --short --untracked-files=all`
+>
+> - Ran ``$qaPath = (Resolve-Path -LiteralPath 'docs/qa/流量治理高价值优化说明.md').Path
+> $utf8 = [Text.UTF8Encoding]::new($false, $true)
+> $qa = [IO.File]::ReadAllText($qaPath, $utf8)
+> $changes = @(
+>   @('第一次响应丢了，浏览器就拿不到号，也没有按原请求查询的入口。 [三态响应]', '现有页面收到 `pending` 仍会提示下单失败。第一次响应丢了，浏览器连流水号也拿不到，目前也没有按原请求查询的入口。 [下单页](../../html/getitem.html) · [三态响应]'),
+>   @('流水提交后才发半消息，遇到重复键就结束本次写入事务，再查回已有流水。成单时，`orderId` 和流水成功状态与订单一起提交。 [下单页](../../html/getitem.html) · [现有流水表]', '流水提交后才发半消息。遇到重复键就结束这次写入，读回已有流水，仍要核对购买参数，相同才返回原状态。成单时，`orderId` 和流水成功状态与订单一起提交。 [现有流水表]'),
+>   @('同号换数量应被拒绝，其他用户用 `r1` 查询时也查不到这笔订单。', '同号传不同数量时，只有先登记的那组参数有效，另一组应被拒绝。其他用户用 `r1` 查询时也查不到这笔订单。'),
+>   @('原来线程池有界，满了会拒绝，但入队后 HTTP 线程会一直等后台给结果。', '原来队列满了会拒绝。入队后的 HTTP 线程会一直等后台给结果。'),
+>   @('先核对令牌值、大闸剩余量和到期时间，再用原请求号覆盖使用后的重试。', '先核对令牌值、大闸剩余量和到期时间。再用原请求号验证令牌用过以后仍能查回原订单。')
+> )
+> foreach ($change in $changes) {
+>     if ([regex]::Matches($qa, [regex]::Escape($change[0])).Count -ne 1) { throw "待编辑段落未唯一定位：$($change[0])" }
+>     $qa = $qa.Replace($change[0], $change[1])
+> }
+> [IO.File]::WriteAllText($qaPath, $qa, $utf8)
+> function Get-HeadingIds([string] $markdown) {
+>     [regex]::Matches($markdown, '(?m)^#{1,6} ([^\r\n]+)') | ForEach-Object {
+>         ($_.Groups[1].Value.ToLowerInvariant() -replace '[^\p{L}\p{N}\s_-]', '') -replace ' ', '-'
+>     }
+> }
+> $links = [regex]::Matches($qa, '\]\(([^)]+)\)') | ForEach-Object { $_.Groups[1].Value }
+> $localLinks = @($links | Where-Object { $_ -notmatch '^https?://' })
+> foreach ($link in $localLinks) {
+>     $parts = $link -split '#',2
+>     $target = if ($parts[0]) { Join-Path (Split-Path -Parent $qaPath) $parts[0] } else { $qaPath }
+>     if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw "本地链接不存在：$link" }
+>     if ($parts.Count -eq 2 -and $parts[1] -notin (Get-HeadingIds ([IO.File]::ReadAllText($target, $utf8)))) { throw "锚点不存在：$link" }
+> }
+> if ($qa -match '(?m)[\t ]+$') { throw '存在行尾空白' }
+> foreach ($section in @('目前卡在哪里', '怎么改，为什么选它', '预期效果和验收', '面试时可以这样讲')) {
+>     if ([regex]::Matches($qa, [regex]::Escape($section)).Count -ne 3) { throw "三项优化的小节不齐：$section" }
+> }
+> "已核对三项优化及 $($localLinks.Count) 个文内和源码链接。"
+> git -c core.quotepath=false status --short --untracked-files=all -- docs/qa``
+>
+> </details>
+</details>
+
+已写好 [流量治理高价值优化说明.md](./docs/qa/流量治理高价值优化说明.md)。
+
+文档用一场 **100 件库存的秒杀**串起三个问题。
+
+1. **下单等太久，用户再点一次怎么办？** 给 HTTP 等待设时限，超时后用原请求号查结果，避免同一次购买重复成单。
+2. **同一个人点十次，为什么会扣十份资格？** 把查重、发令牌和扣额度放进同一次 Redis 脚本。有效令牌直接复用，新发一枚才扣一份额度。
+3. **应用从一台扩到两台，怎么守住总放行量？** 两台共用 Redis 里的活动配额，Guava 保护各自的应用进程，Nginx 提前挡住高频请求。
+
+每项都沿着真实请求讲清现状、后果、方案取舍、实现步骤和验收方法，末尾附了一段面试讲法。三项改造均为待实施方案，文中的效果数字是示例。
+
+> 人话总结介绍一下
+
+1. **下单等太久，用户再点一次，可能买出两单。** 现在请求进了队列，服务端就会等后台处理完。用户那边先超时了，后台可能还在做第一单。改完后，服务端等到设定时间就先回复「订单确认中」。查询和重试都用第一次下单的请求号，同一个号最多成一单。
+
+2. **同一个人领十次资格，可能占掉十个名额。** 比如活动有 500 个发放名额。现在同一个人成功领十次，名额会从 500 减到 490，手里只有最后一次拿到的令牌有效。改完后，Redis 先查他有没有有效令牌，有就把原来的给他，首次发放才扣一个名额。同样领十次，名额只从 500 减到 499。
+
+3. **应用加了一台，下单流量可能翻倍，数据库还是原来那套。** 现在每台应用各自限流，每秒大约放行 5 个下单请求，两台合起来就可能放行 10 个。改完后，同一场活动的请求都从 Redis 扣同一份配额。设成每秒补 5 个，两台应用合起来就按这个速率放行。
+
+这三项目前都是待实施方案，数字是用来说明前后差别的例子。
+
+> 这有些内容是不是请求幂等的内容
+
+<details><summary>1 previous message</summary>
+
+> Context compaction
+>
+> Source: automatic
+> Status: completed
+</details>
+
+是的。**前两项都涉及请求幂等，一个防重复下单，一个防重复扣领令牌的名额。**
+
+1. **下单幂等。** 比如订单已经创建，但页面超时了。用户带着同一个 `requestId` 重试，系统认出是原来那次下单，就返回原订单。同一次下单最多成一单。这里的「超时先返回待确认」是为了让 HTTP 请求早点结束，「查单」是为了确认原来那笔单后来成了没有。
+2. **领令牌幂等。** 同一个用户给同一场活动的同一件商品重复领令牌，只要原令牌还有效，就把那份令牌再给他。领十次，活动的发放名额也只扣一次。
+3. **多实例共享限流。** 同一场活动的请求无论打到哪台机器，都共用一份每秒放行额度。它管的是高峰时每秒能放多少请求进来。
+
+> “一、给下单设置等待时限，用原请求号查结果”这个问题在详细的用大白话清晰的讲一讲
+
+<details><summary>2 previous messages</summary>
+
+> 我先对照文档里这项方案，核实现在下单卡在哪里，以及改完后用户拿什么查到原来那笔单。
+>
+> <details><summary>Ran 2 commands</summary>
+>
+> - Ran `Get-Content -LiteralPath 'docs/qa/流量治理高价值优化说明.md' -Encoding UTF8 | Select-Object -First 180`
+> - Ran `$section = Get-Content -LiteralPath 'docs/qa/流量治理高价值优化说明.md' -Encoding UTF8; for ($i = 20; $i -lt 60; $i++) { '{0}: {1}' -f ($i + 1), $section[$i] }`
+>
+> </details>
+</details>
+
+你点了一次秒杀，后台已经把订单写进数据库，但页面没收到回复。你以为没买到，又点了一次。如果第二次也通过了校验、库存也够，当前项目就可能再生成一笔订单。
+
+这项方案给**同一次购买**一个固定的请求号。页面在发请求前就把号存好。等得太久，服务端先回「订单确认中」；回复丢了，页面手里也还有原来的号，可以查刚才那笔到底成了没有。
+
+## 现在为什么会卡住？
+
+项目里有两拨线程。一拨接网页请求、负责回话，另一拨负责干下单的活。每台应用有 **20 个下单工作线程，最多再排 100 个任务**。队列满了，新来的请求当场收到「繁忙」。已经排进去的，接请求的线程就会用 `Future.get()` 等下单结果。数据库或消息服务一慢，后台做得慢，前面等着回话的线程也一直被占着，连其他接口都可能跟着变慢。
+
+项目现在有一个内部流水号 `stockLogId`，是后台开始处理时才生成的。页面得收到后台回复才拿得到这个号。碰上回复丢失，正需要查单的时候，页面手里偏偏没有能定位这次请求的号。
+
+## 改完后，一笔超时的订单怎么走？
+
+假设用户买一件商品，页面给这次购买生成的请求号叫 `r1`。入队后最多等 **500 毫秒**，这个数字用来举例。 [原方案](/D:/workspace/dianshangmiaosha/docs/qa/流量治理高价值优化说明.md:19)
+
+| 时间 | 发生了什么 |
+| --- | --- |
+| 点击下单 | 页面先保存 `r1`，再带着 `r1` 提交。应用检查资格，通过后把任务放进队列。 |
+| 入队后第 500 毫秒 | 订单还没确认。服务端先回「订单确认中」，接请求的线程可以去处理别的请求。后台下单任务继续执行。 |
+| 入队后第 800 毫秒 | 后台在 MySQL 提交订单 `O123`，同一笔数据库事务把 `r1` 对应的流水标成成功，记上订单号 `O123`。 |
+| 页面下一次查单 | 页面拿 `r1` 请求 `GET /order/result?requestId=r1`。服务端按当前登录用户查流水，返回原订单 `O123`。 |
+
+处理得快的订单，提交时就能拿到结果。慢单先让页面收到答复，订单什么时候确认，由后台实际处理进度决定。
+
+## 如果用户一直点，凭什么只成一单？
+
+页面把超时重试当作**刚才那次购买的重试**，继续带 `r1`。即使两次提交被转到两台应用，两台也共用同一个 MySQL。
+
+工作线程真正开始下单前，先往现有的 `stock_log`（库存流水表）登记。数据库用唯一键保证**同一个用户、同一个请求号只能登记一条**。两台机器同时来登记，写成功的那台继续下单，另一台读回已有流水，按原状态答复。用 `r1` 把数量从一件改成两件，服务端会校验出参数不一致并拒绝。
+
+## 查单时，页面应该显示什么？
+
+- **已经成单**：显示成功和原订单号。
+- **已经确认失败**：显示失败，结束这轮查询。
+- **有流水，还没出结果**：继续显示「订单确认中」，隔一会儿再查。
+- **暂时查不到流水**：任务可能还在排队，因为工作线程开始干活时才登记。页面可以稍后再查，需要重新提交时也沿用 `r1`。
+
+实际验收可以故意让后台慢一点，再丢掉第一次回复。先看网页请求能不能到点返回，再让两台应用同时收到带 `r1` 的重试，最后查数据库是否只新增一笔订单，并且页面能用原号找回它。
+
+> “项目里有两拨线程。一拨接网页请求、负责回话，另一拨负责干下单的活。每台应用有 **20 个下单工作线程，最多再排 100 个任务**。队列满了，新来的请求当场收到「繁忙」。已经排进去的，接请求的线程就会用 `Future.get()` 等下单结果。数据库或消息服务一慢，后台做得慢，前面等着回话的线程也一直被占着，连其他接口都可能跟着变慢。  ”详细讲一讲
+
+<details><summary>2 previous messages</summary>
+
+> 我用 `codebase-memory` 对照一下下单入口。`submit()` 和 `Future.get()` 是这段代码里把两拨线程接起来的两个位置。
+>
+> <details><summary>Ran 5 commands, searched the web</summary>
+>
+> - Ran `Get-Content -LiteralPath 'C:\Users\xiong\.codex\skills\codebase-memory\SKILL.md' -Encoding UTF8`
+>
+> - Ran `$graph = Get-Command codebase-memory-mcp -ErrorAction SilentlyContinue; if ($graph) { & $graph.Source --help } else { rg -n -A 8 '^\[mcp_servers\.codebase-memory' 'C:\Users\xiong\.codex\config.toml' }`
+>
+> - Ran `$request = @{ project = 'D-workspace-dianshangmiaosha'; name_pattern = 'OrderController|WebServerConfiguration|transactionAsyncReduceStock|executeLocalTransaction'; limit = 25 } | ConvertTo-Json -Compress; codebase-memory-mcp cli search_graph $request`
+>
+> Searched the web for `site:docs.oracle.com/javase/8/docs/api/java/util/concurrent Future get waits if necessary computation to complete ThreadPoolExecutor queue maximumPoolSize AbortPolicy bounded LinkedBlockingQueue`
+>
+> - Ran `$controller = 'D-workspace-dianshangmiaosha.src.main.java.com.imooc.miaoshaproject.controller.OrderController.OrderController'; codebase-memory-mcp cli get_code_snippet (@{ project = 'D-workspace-dianshangmiaosha'; qualified_name = $controller } | ConvertTo-Json -Compress)
+> rg -n -i -C 2 'tomcat:|max-threads|min-spare-threads|accept-count|max-connections|queue:|RateLimit\(' application.yml src/main/resources/application.yml src/main/java/com/imooc/miaoshaproject/error/EmBusinessError.java`
+>
+> Searched the web for `https://docs.oracle.com/javase/8/docs/api/java/util/concurrent/Future.html`
+>
+> - Ran `rg -n -C 3 'new ThreadPoolExecutor|RateLimiter\.create\(|tryAcquire\(\)|if \(queueDischarge\)|executorService\.submit|future\.get\(|catch \(RejectedExecutionException|sendMessageInTransaction\(|max-threads:|accept-count:|queue-discharge:' src/main/java/com/imooc/miaoshaproject/controller/OrderController.java src/main/java/com/imooc/miaoshaproject/mq/MqProducer.java src/main/resources/application.yml application.yml`
+>
+> Searched the web for `https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/Future.html`
+>
+> Searched the web for `https://docs.oracle.com/javase/8/docs/api/java/util/concurrent/Future.html`
+>
+> </details>
+</details>
+
+**一笔下单在队列里等了 2 秒，轮到它以后又做了 1 秒，接这笔请求的 Tomcat 线程就要等大约 3 秒。** 因为它把活交出去之后，下一行就调用 `future.get()`，要等后台给结果才能回复浏览器。 [提交和等待的源码](/D:/workspace/dianshangmiaosha/src/main/java/com/imooc/miaoshaproject/controller/OrderController.java:219) ([docs.oracle.com](https://docs.oracle.com/javase/8/docs/api/java/util/concurrent/Future.html))
+
+## 两拨线程是怎么交接的？
+
+两拨线程都在同一个 Java 应用里。一笔秒杀下单从进来到回包，要经过这三个动作。
+
+1. **Tomcat 线程接到请求，先做检查。** 浏览器调用 `/order/createorder`。这个线程先过入口限流，再查登录信息、秒杀令牌和售罄标记。通过检查后，它调用 `executorService.submit(...)`，把真正下单的活交给下单线程池。 [下单入口](/D:/workspace/dianshangmiaosha/src/main/java/com/imooc/miaoshaproject/controller/OrderController.java:161)
+2. **下单工作线程有空就接活。** 有空闲工作线程，任务就能开工。大家都忙，任务就先排队。工作线程取到任务后，先在 MySQL 写一条库存流水，再走 RocketMQ 事务下单流程，处理扣库存和写订单。 [下单任务](/D:/workspace/dianshangmiaosha/src/main/java/com/imooc/miaoshaproject/controller/OrderController.java:222)
+3. **原来的 Tomcat 线程留在原地等。** `submit()` 成功后会给它一个 `Future`，它用这个对象取刚才那笔任务的结果。任务还在排队，或者已经开工但还没做完，Tomcat 线程就阻塞在 `future.get()`。**阻塞时 CPU 可以去跑别的线程。这条 Tomcat 线程要等当前请求处理结束，才能接下一个请求。** ([docs.oracle.com](https://docs.oracle.com/javase/8/docs/api/java/util/concurrent/Future.html))
+
+## 20 个在做、100 个在排，到底占了多少线程？
+
+每台应用的下单池最多有 **20 个工作线程**，池里的队列最多存 **100 个还没开工的任务**。假设某一刻，两边都占满了。 [线程池配置](/D:/workspace/dianshangmiaosha/src/main/java/com/imooc/miaoshaproject/controller/OrderController.java:79) ([docs.oracle.com](https://docs.oracle.com/javase/8/docs/api/java/util/concurrent/ThreadPoolExecutor.html))
+
+| 这时有哪些请求 | 下单线程池这边 | Tomcat 这边 |
+| --- | --- | --- |
+| 20 笔正在做 | 20 个工作线程都在处理订单 | 20 个请求线程在等结果 |
+| 100 笔还在排队 | 占了 100 个排队位置，等工作线程来取 | **这 100 笔也各有一个请求线程在等** |
+| 此时又来一笔，且已经通过前面的检查 | `submit()` 当场拒绝这笔任务 | 回「活动太火爆，请稍后再试」，回完就能接别的请求 |
+
+新任务被拒绝时，代码在 `submit()` 就抛出异常，直接转成业务错误 `30003`。已经接下的那 120 笔，则可能同时占着 **120 个 Tomcat 请求线程**。 [拒绝处理](/D:/workspace/dianshangmiaosha/src/main/java/com/imooc/miaoshaproject/controller/OrderController.java:232) ([docs.oracle.com](https://docs.oracle.com/javase/8/docs/api/java/util/concurrent/ThreadPoolExecutor.html))
+
+## 为什么连商品详情、登录这些接口也会变慢？
+
+假设 MySQL 写库存流水变慢了。20 个下单工作线程做完手头的任务要更久，取下一笔的速度也跟着变慢。新任务进来的速度比完成速度快，队列就会越积越多。每多一笔排队，前面就多一个 Tomcat 线程在等。 ([docs.oracle.com](https://docs.oracle.com/javase/8/docs/api/java/util/concurrent/ThreadPoolExecutor.html))
+
+如果运行时用了项目根目录里 **Tomcat 最多 200 个请求线程**的配置，120 个都在等下单结果时，就只剩约 80 个名额给其他请求用。商品详情、登录也要从同一个 Tomcat 池里拿线程。其他流量一多，一个本来很快的商品详情请求，也可能**先等到有空闲线程，才轮到它开始处理**。 [Tomcat 配置](/D:/workspace/dianshangmiaosha/application.yml:5) ([tomcat.apache.org](https://tomcat.apache.org/tomcat-8.5-doc/config/http.html))
+
+这就是前面给 `Future.get()` 加等待时限的用处。比如等到 500 毫秒，先回「订单确认中」，把 **Tomcat 请求线程**早点还给线程池。下单任务可以继续在后台排队或执行，页面稍后拿原请求号查结果。 [等待时限方案](/D:/workspace/dianshangmiaosha/docs/qa/流量治理高价值优化说明.md:33) ([docs.oracle.com](https://docs.oracle.com/javase/8/docs/api/java/util/concurrent/Future.html))
+
+> 两波线程就是指tomcat连接线程和队列泄洪中线程池的工作线程，是吧
+
+对。你说的「Tomcat 连接线程」，在这里更准确地叫 **Tomcat 的 HTTP 请求处理线程**。它接到下单请求，做完校验后把任务提交给下单线程池，然后在 `Future.get()` 等结果，拿到结果再回复浏览器。
+
+另一拨就是**队列泄洪里的下单工作线程**。它负责真正执行下单。每台应用最多有 **20 个工作线程**同时干活，另外有 **100 个排队位置**存放还没开工的任务。
+
+> 就是说，可能用户请求下单的这个 HTTP 请求可能超时了，但是这个下单任务可能还排在队列里面，还排在现场池的这个队列里面，还没处理完成，或者说还没轮到他，又或者说他已经在处理了，但是还没处理完成，然后这个下单的请求 HTTP 请求就已经返回了，那么用户就得到了下单失败。但是可能这个任务已经在线程之中执行了，他只是还没执行结束之后执行结束后，其实这个下单行为已经完成了，他可能用户的话，可能因为下单是他接收到的信息是下单失败，他可能再次点击下单。那么，这就可能会出现一个重复下单的过程个是这个意思，是吧
+> 如果说我理理解的没错，那么这个问题的根本原因是什么？这个是优化说明文档里的第一个问题吗？
+
+对，你理解的就是[文档里的第一项「给下单设置等待时限，用原请求号查结果」](/D:/workspace/dianshangmiaosha/docs/qa/流量治理高价值优化说明.md:19)。有个细节：**用户超时时，只知道自己没等到下单结果。** 他可能以为下单失败了，于是又点了一次。
+
+**为什么超时后还能成单？** 现在 Tomcat 把任务交给下单线程池，然后在 `Future.get()` 等结果。浏览器或网关可能先等超时。已经交出去的任务可能还在排队，也可能正在执行，之后仍有机会把订单写进数据库。还有一种情况是订单已经提交，只是回复没送到页面。 [提交任务和等待结果的代码](/D:/workspace/dianshangmiaosha/src/main/java/com/imooc/miaoshaproject/controller/OrderController.java:219)
+
+**为什么再点一次可能成两单？** 用户的意思是「再试一下刚才那次购买」，但当前后端会把第二次提交当成一笔新下单。两次任务各自生成新的库存流水号。如果两次都通过校验、库存也够，就可能各成一单。**这就是重复下单的根因：后端认不出两次提交其实是同一次购买。**
+
+所以第一项要一起改两处。**给 HTTP 等待设时限**，到点先回「订单确认中」，让 Tomcat 线程早点腾出来。**页面第一次提交前就存好 `requestId`**，超时后用原号查，重试也带原号。数据库保证同一个用户、同一个请求号最多成一单。这一部分就是下单请求幂等。
+
+> 那是不是解决方案就是首先设置个等待时限，时限到了就返回订单确认中。那么后面如果说再点击下单这个按钮的话，同一个用户那是不是就根据同样同一个 request ID 去查呃，这个下单任务进行到哪儿了，是否失败了，是否成功了，是这个意思吗？那问题是这个 request ID 他怎么去查这个任务的下载任务的状态失败了，他怎么去进行这个状态的反馈呢？那是不是又需要多加一个，多加一个这个查询的接口，多加一个查询这个状态的一个接口，分析一下
+
+<details><summary>2 previous messages</summary>
+
+> 按文档的方案，工作线程开始处理时才写流水。任务还在排队时，查单接口就可能暂时查不到记录。
+>
+> <details><summary>Ran 2 commands</summary>
+>
+> - Ran `rg -n -C 1 '先查旧流水|工作线程开始时|GET /order/result|status=2|status=3|status=1|暂时查不到|队列存在应用进程' docs/qa/流量治理高价值优化说明.md
+> $request = @{ project = 'D-workspace-dianshangmiaosha'; name_pattern = 'LocalTransactionListener|mark.*Rollback|OrderTransactionResult'; limit = 18 } | ConvertTo-Json -Compress
+> codebase-memory-mcp cli search_graph $request`
+> - Ran ``rg -n -C 4 'setStatus\([123]\)|mark.*(Fail|Rollback)|getStatus\(|updateByPrimaryKey|rollback|ROLLBACK_MESSAGE' src/main/java/com/imooc/miaoshaproject/mq/LocalTransactionListener.java src/main/java/com/imooc/miaoshaproject/service/impl/OrderServiceImpl.java src/main/java/com/imooc/miaoshaproject/service/impl/ItemServiceImpl.java; rg -n 'requestId|order/result|CREATE TABLE `stock_log`' src/main/java html sql/miaosha.sql``
+>
+> </details>
+</details>
+
+对。**按文档的第一项方案，要新增一个查单接口 `GET /order/result?requestId=r1`。** 第一次点「下单」是提交购买。页面显示「订单确认中」以后，可以自动查结果，用户这时再点按钮，也可以让页面用原来的 `r1` 查刚才那笔。页面在第一次发送请求前就生成并保存 `r1`，所以即使第一次回复丢了，它手里也有号。 [文档里的方案](/D:/workspace/dianshangmiaosha/docs/qa/流量治理高价值优化说明.md:31)
+
+### `requestId` 怎么查到任务的状态？
+
+工作线程开始处理时，在 MySQL 的 `stock_log`（库存流水表）里登记一条记录，把**用户、请求号、处理状态**存起来。假设用户 `9` 提交了 `r1`，查询接口就从登录信息里拿到用户 `9`，再按「用户 `9` + `r1`」查这条流水。
+
+| 数据库里发生了什么 | 页面看到什么 |
+| --- | --- |
+| 工作线程还没登记流水，比如任务还在队列里 | 「暂未查到」，过一会儿再查 |
+| 开工时写入了 `status=1`，最终结果还没确定 | 「订单确认中」 |
+| 订单提交时，同一个数据库事务把流水更新为 `status=2`，并记下订单号 | 「下单成功」，显示原订单号 |
+| 后端确认订单事务已回滚，再用一次独立事务把流水更新为 `status=3` | 「下单失败」 |
+
+**失败是后台确认后写进去的，查询接口负责把它读出来。** 比如工作线程执行到扣库存时发现库存不足，订单事务回滚。回滚确认后，后台单独写入失败状态。如果希望页面具体显示「库存不足」，就把对应的失败原因也存到这条流水里。遇到网络超时、消息发送结果不明，页面继续显示「确认中」，等后台确认。 [现有订单事务的回滚处理](/D:/workspace/dianshangmiaosha/src/main/java/com/imooc/miaoshaproject/service/impl/OrderServiceImpl.java:88)
+
+还有个容易遇到的情况：**到了 HTTP 等待时限，任务可能还在排队，第一次查 `r1` 就可能连流水都查不到。** 这时页面可以先隔几秒再查。如果确实需要重发下单请求，仍然带 `r1`。即使原任务和重发的任务后来都轮到执行，数据库也只允许同一个用户用 `r1` 登记一条流水，拿到登记资格的那一个才继续下单。
+
+> 再把第一项方案的整个内容串起来讲解，包括方案优化后的效果，
+
+可以把第一项方案完整地串成一句话：
+
+> **下单请求等不到结果时，先让 HTTP 请求及时结束；用户之后用同一个 `requestId` 查询原来的下单任务；无论重试多少次，同一个请求号最终最多生成一笔订单。**
+
+这项方案解决的是两个问题。一个是请求线程被长时间占住，影响系统稳定性。另一个是用户以为失败后再次点击，可能产生重复订单。
+
+## 一、现在的一笔下单是怎么执行的
+
+用户点击下单后，请求先到 Tomcat。
+
+Tomcat 的 HTTP 请求线程先做几项检查：
+
+- 用户是否登录
+- 秒杀令牌是否正确
+- 商品是否已经售罄
+- 当前请求是否通过本机限流
+
+检查通过后，代码不会直接在这个 Tomcat 线程里完成订单，而是把真正的下单任务提交给另一个下单线程池。
+
+项目当前的下单线程池配置是：
+
+- 20 个工作线程，最多同时执行 20 笔下单任务
+- 100 个排队位置，用来存放暂时还没轮到的任务
+- 队列满了以后，新任务直接拒绝
+
+源码位置在 [OrderController.java](/D:/workspace/dianshangmiaosha/src/main/java/com/imooc/miaoshaproject/controller/OrderController.java:79)。
+
+任务提交成功后，Tomcat 线程会拿到一个 `Future`。当前代码接着调用：
+
+```java
+transactionResult = future.get();
+```
+
+这句话的意思是：
+
+> 这个 HTTP 请求先不要返回，等下单工作线程把结果做出来以后，再把结果返回给浏览器。
+
+所以一笔请求可能经历这样的过程：
+
+```text
+Tomcat 请求线程
+    ↓
+提交下单任务
+    ↓
+等待工作线程执行结果
+    ↓
+拿到结果
+    ↓
+回复浏览器
+```
+
+下单工作线程执行的内容包括：
+
+1. 创建库存流水
+2. 发送 RocketMQ 事务消息
+3. Redis Lua 扣减库存
+4. MySQL 写入订单
+5. 更新销量和库存流水状态
+6. 等待事务消息确认或后续回查
+
+只要其中某一步变慢，工作线程就会变慢，Tomcat 请求线程也会一直等着。
+
+## 二、问题是怎么产生的
+
+假设现在 20 个工作线程都在处理订单，100 个任务也全部排队了。
+
+这时系统里的状态大概是这样：
+
+| 请求类型 | 处理情况 |
+| --- | --- |
+| 20 笔请求 | 工作线程正在执行 |
+| 100 笔请求 | 任务已经提交，但还在队列里等待 |
+| 后续请求 | 因为队列满了，直接收到繁忙 |
+
+关键在于，前面的 120 个 HTTP 请求并没有马上结束。
+
+每个请求都还占着一个 Tomcat 请求线程，在 `future.get()` 这里等结果。
+
+如果 Tomcat 配置了 200 个请求线程，那么这 120 个下单请求就可能占掉其中的大部分线程。商品详情、登录、查询订单等请求，也需要从同一个 Tomcat 线程池里拿线程。下单变慢以后，其他接口也会被拖慢。
+
+当前 Tomcat 配置可以参考 [application.yml](/D:/workspace/dianshangmiaosha/application.yml:5)。
+
+## 三、用户为什么会误以为下单失败
+
+假设用户提交了请求 `r1`。
+
+后台处理过程可能是这样：
+
+```text
+用户点击下单
+    ↓
+请求 r1 进入下单线程池
+    ↓
+r1 还在队列里等待
+    ↓
+浏览器或网关等不及了
+    ↓
+HTTP 请求超时
+    ↓
+用户看到失败或网络错误
+```
+
+但是，HTTP 请求超时，只代表：
+
+> 浏览器没有继续等到服务端的回复。
+
+它不能直接证明：
+
+> 后台的下单任务已经失败。
+
+因为此时后台可能处于以下几种状态：
+
+1. 任务还在队列里，尚未开始处理。
+2. 任务已经被工作线程取出，正在执行。
+3. Redis 扣库存完成了，MySQL 订单还没有提交。
+4. MySQL 订单已经提交，只是返回结果没有送到浏览器。
+5. 事务消息的最终结果还在等待回查。
+
+所以用户看到的“请求失败”和后台真正的“订单失败”不是一回事。
+
+当前系统如果没有让用户查到原来的任务，用户很容易再次点击下单。
+
+第二次点击会重新提交一笔新的请求。后端如果把它当成新请求处理，就可能重新生成一个新的库存流水号，然后再走一遍扣库存和创建订单流程。
+
+两次请求都通过校验、库存也足够时，就可能产生两笔订单。
+
+## 四、第一项方案到底要改什么
+
+这项方案由三个部分组成，三个部分要一起配合。
+
+### 1. 给每次购买生成一个 `requestId`
+
+用户第一次点击下单时，页面先生成一个请求号，例如：
+
+```text
+r1
+```
+
+之后的请求都带着这个号：
+
+```text
+POST /order/createorder
+requestId = r1
+```
+
+页面还要保存这个请求号。即使第一次响应丢失，页面仍然知道这次购买叫 `r1`。
+
+这里有两个编号。
+
+| 编号 | 用途 |
+| --- | --- |
+| `requestId` | 页面和服务端共同使用的业务请求号，用来重试和查结果 |
+| `stockLogId` | 后台开始执行下单后生成的内部库存流水号 |
+
+`requestId` 要在用户点击下单前就准备好。`stockLogId` 可能要等工作线程真正开始处理后才会生成。
+
+### 2. 给 `Future.get()` 设置等待时限
+
+当前代码会一直等待：
+
+```java
+future.get();
+```
+
+方案改成类似：
+
+```java
+future.get(500, TimeUnit.MILLISECONDS);
+```
+
+这里的 500 毫秒只是示例，实际数值需要通过压测确定。
+
+它的含义是：
+
+> HTTP 请求最多等 500 毫秒。500 毫秒内拿到结果，就直接返回。超过 500 毫秒还没有结果，就先告诉用户订单正在确认。
+
+超时以后返回：
+
+```text
+status = pending
+requestId = r1
+message = 订单确认中
+```
+
+这时要注意，**HTTP 请求结束，不等于后台任务被取消**。
+
+后台任务可能还会继续：
+
+```text
+第 0 毫秒    请求进入队列
+第 500 毫秒  HTTP 返回“订单确认中”
+第 800 毫秒  工作线程完成订单
+```
+
+这样做的目的是尽快释放 Tomcat 请求线程。用户不用一直占着一个 HTTP 连接等待后台处理，后台任务也可以继续把原来的订单做完。
+
+如果 500 毫秒内已经完成，就直接返回：
+
+```text
+status = success
+orderId = O123
+```
+
+如果确认失败，就返回：
+
+```text
+status = fail
+```
+
+### 3. 增加查单接口
+
+页面收到 `pending`，或者第一次请求直接连接超时，就调用：
+
+```text
+GET /order/result?requestId=r1
+```
+
+后端从当前登录用户中拿到用户 ID，再根据：
+
+```text
+userId + requestId
+```
+
+查询这次购买的状态。
+
+查询接口不是重新下单，它只负责回答：
+
+> 请求 `r1` 当前走到哪一步了？
+
+## 五、后端如何保存这次请求的状态
+
+可以继续利用现有的 `stock_log` 库存流水表，并给它增加请求关联信息：
+
+- `user_id`
+- `request_id`
+- `promo_id`
+- `item_id`
+- `amount`
+- `order_id`
+- `status`
+- 失败原因
+
+同时给：
+
+```text
+(user_id, request_id)
+```
+
+增加唯一约束。
+
+这条唯一约束是防止重复下单的核心。
+
+### 状态一，任务已经登记但还没有最终结果
+
+```text
+status = 1
+```
+
+表示：
+
+> 这笔请求已经开始处理，当前还没有确认成功或失败。
+
+查询接口返回：
+
+```text
+订单确认中，请稍后查询
+```
+
+### 状态二，订单已经提交
+
+```text
+status = 2
+order_id = O123
+```
+
+表示订单事务已经成功提交。
+
+查询接口返回：
+
+```text
+下单成功
+订单号 O123
+```
+
+### 状态三，订单事务已经回滚
+
+```text
+status = 3
+```
+
+表示后端已经确认这笔订单没有成功。
+
+查询接口返回：
+
+```text
+下单失败
+```
+
+如果需要让用户看到具体原因，可以额外保存失败原因，例如库存不足、活动已结束或事务失败。
+
+### 还没有查到流水
+
+如果任务还在下单线程池里排队，工作线程还没有开始执行，那么数据库里可能暂时还没有 `stock_log` 记录。
+
+此时查单接口返回：
+
+```text
+暂未查到，可能还在排队
+```
+
+这不能直接当作下单失败。页面过一小段时间后继续用 `r1` 查询。
+
+## 六、用户再次点击时，后端怎么避免重复下单
+
+用户再次点击时，页面仍然传原来的：
+
+```text
+requestId = r1
+```
+
+后端登录校验通过后，先查询：
+
+```text
+当前用户 + r1
+```
+
+### 已经有这笔请求
+
+如果查到了原请求，就直接返回原状态。
+
+例如原请求已经成功：
+
+```text
+r1 → status=2 → orderId=O123
+```
+
+用户再次提交 `r1`，后端直接返回订单 `O123`，不会重新扣库存，也不会再创建订单。
+
+如果原请求还在处理：
+
+```text
+r1 → status=1
+```
+
+后端返回“订单确认中”。
+
+如果原请求已经失败：
+
+```text
+r1 → status=3
+```
+
+后端返回失败结果。
+
+### 还没有这笔请求
+
+如果数据库中还没有 `r1`，说明这可能是一个新请求，或者原任务仍在队列里没有开始处理。
+
+后端可以尝试把任务放入队列。
+
+即使两个请求同时带着 `r1` 到达两台应用，最终也由数据库唯一键裁决：
+
+```text
+用户 9 + r1
+```
+
+只能成功登记一次。
+
+一台机器登记成功以后继续处理。另一台机器遇到重复键，就读回已经存在的流水，返回原来的状态。
+
+如果用户拿同一个 `requestId` 修改购买参数，例如第一次买 1 件，第二次改成 2 件，后端应该拒绝这次请求。因为同一个请求号只能代表同一组购买内容。
+
+## 七、完整流程串起来是什么样
+
+假设用户购买商品 42，页面生成请求号 `r1`。
+
+```text
+1. 页面生成 r1 并保存
+        ↓
+2. 页面带 r1 提交下单请求
+        ↓
+3. 后端检查用户、令牌和售罄状态
+        ↓
+4. 后端检查 userId + r1 是否已有记录
+        ↓
+5. 没有记录，就把任务提交到下单线程池
+        ↓
+6. HTTP 请求最多等待 500 毫秒
+        ↓
+7. 500 毫秒内完成，直接返回成功或失败
+        ↓
+8. 500 毫秒没有完成，返回“订单确认中”
+        ↓
+9. 页面使用 r1 调用查单接口
+        ↓
+10. 后端查询 stock_log 状态
+        ↓
+11. status=1，继续等待
+        ↓
+12. status=2，返回订单号
+        ↓
+13. status=3，返回失败
+```
+
+如果用户在第 8 步之后再次点击，仍然使用 `r1`。后端查到已有请求后返回原状态，最终只对应一条请求流水和一笔订单。
+
+## 八、优化之后能得到什么效果
+
+| 方面 | 优化后的效果 |
+| --- | --- |
+| Tomcat 线程 | HTTP 请求最多等待固定时间，超时后及时释放请求线程 |
+| 下单线程池 | 仍然保持 20 个工作线程和 100 个有界队列，队列满时快速拒绝 |
+| 用户体验 | 用户看到“订单确认中”，不会把网络超时直接理解成订单失败 |
+| 重复点击 | 同一个 `requestId` 重试时复用原请求状态 |
+| 订单正确性 | 同一个用户、同一个请求号最多生成一笔订单 |
+| 多实例部署 | 多台应用通过 MySQL 唯一约束共同判断是否重复 |
+| 问题排查 | 可以根据 `requestId`、`stockLogId` 和订单号追踪整条链路 |
+| 系统稳定性 | 慢数据库、慢 MQ 对 Tomcat 请求线程的长期占用会减少 |
+
+这项优化的核心效果可以理解成：
+
+> **把“等待下单结果”与“执行下单任务”分开。**
+
+HTTP 请求只负责等一段时间并告诉用户当前状态。真正的下单任务由后台继续处理。用户后续通过 `requestId` 找回同一笔请求，系统通过唯一约束保证重复提交不会变成重复订单。
+
+## 九、这个方案需要注意的边界
+
+当前文档里的方案是在工作线程开始执行时写入 `stock_log`。所以任务还在内存队列里排队时，查单接口可能暂时查不到记录。
+
+更完整的实现可以在任务入队前就创建一条请求记录，先记录：
+
+```text
+requestId
+userId
+商品信息
+排队状态
+```
+
+这样用户一提交就有一条可查询记录。应用重启时，还可以根据这条记录识别哪些任务没有真正开始执行。
+
+另外，`pending` 不能直接当作失败。只要后台还没有明确的提交或回滚证据，就应该继续保持“确认中”。订单成功以后，异步库存同步还要继续依据现有的 `stock_log` 和 `stock_consume_log` 处理。
+
+这项方案目前属于 [流量治理高价值优化说明](/D:/workspace/dianshangmiaosha/docs/qa/流量治理高价值优化说明.md) 中的待实施方案。文档里的 500 毫秒是讲解用的示例值，正式实现时需要通过队列深度、HTTP P99、MQ 耗时和订单确认耗时共同确定。
+
+> 这个requestId如何管理的
+
+<details><summary>2 previous messages</summary>
+
+> 我把 `requestId` 放进整条下单链路里讲清楚，重点看它由谁生成、存在哪里、什么时候失效，以及它和 `stockLogId`、订单号分别负责什么。先核对当前项目里已有的流水字段和下单入口。
+>
+> <details><summary>Ran 2 commands</summary>
+>
+> - Ran `$request = @{ project = 'D-workspace-dianshangmiaosha'; name_pattern = 'StockLog|createOrder|initStockLog|generateSecondKillToken'; limit = 30 } | ConvertTo-Json -Compress; codebase-memory-mcp cli search_graph $request`
+> - Ran ``rg -n -C 5 'CREATE TABLE `stock_log`|stock_log_id|class StockLog|requestId|createorder|Future<OrderTransactionResult>|initStockLog' sql src/main/java html docs/qa/流量治理高价值优化说明.md``
+>
+> </details>
+</details>
+
+`requestId` 可以理解成**一次逻辑购买的唯一编号**。用户第一次点击下单时生成一个编号，后续的超时重试、查单、重复点击，都继续使用这个编号。
+
+它的核心作用是让后端知道：
+
+> 这次请求是一个全新的购买，还是上一次购买的重试。
+
+## 1. `requestId` 和其他编号的区别
+
+| 编号 | 谁生成 | 用途 |
+| --- | --- | --- |
+| `requestId` | 页面在第一次点击时生成 | 识别用户的这一次购买请求，负责请求幂等 |
+| `stockLogId` | 后端开始处理下单任务时生成 | 标识库存扣减流水 |
+| `orderId` | 订单创建成功后生成 | 标识最终订单 |
+
+三者的关系可以理解为：
+
+```text
+requestId：用户想买哪一次
+    ↓
+stockLogId：后台具体处理哪一笔库存流水
+    ↓
+orderId：最终生成了哪一笔订单
+```
+
+`requestId` 不需要和订单号相同。用户下单时，订单可能还没有创建，所以只能先用 `requestId` 找到这次请求的处理记录。
+
+## 2. `requestId` 由谁生成
+
+建议由浏览器在第一次点击下单前生成一个随机 UUID。
+
+例如：
+
+```text
+requestId = 7f8d3a2e-9d6c-4d20-9f4c-1a2b3c4d5e6f
+```
+
+页面生成后，先把它保存下来，再发送下单请求。
+
+```text
+用户点击下单
+    ↓
+页面生成 requestId=r1
+    ↓
+页面保存 r1
+    ↓
+带着 r1 请求后端
+```
+
+页面先生成的原因是，第一次请求可能已经发出，但响应没有回来。如果让服务端生成编号，再通过响应返回给页面，响应一旦丢失，页面就拿不到这个编号，后续也无法查到原请求。
+
+在当前项目里，可以把 `requestId` 放在下单请求参数中。也可以放在 HTTP 请求头中，例如使用幂等键的方式。关键不在于放在哪里，关键是重试时必须沿用同一个值。
+
+## 3. 页面怎么保存 `requestId`
+
+页面至少要在当前下单流程中保存这几个信息：
+
+```json
+{
+  "requestId": "r1",
+  "promoId": 7,
+  "itemId": 42,
+  "amount": 1,
+  "createdAt": "2026-12-08T10:00:00"
+}
+```
+
+保存位置可以分两层。
+
+- 页面内存中保存当前正在处理的请求
+- `sessionStorage` 或 `localStorage` 中保存页面刷新后仍需要恢复的请求
+
+如果用户只是当前页面操作，`sessionStorage` 就可以满足需求。如果需要浏览器刷新后还能继续查单，可以使用 `localStorage`，但要给记录设置清理时间。
+
+页面保存 `requestId` 后，后续几种情况都继续使用 `r1`。
+
+```text
+第一次提交       requestId=r1
+HTTP 超时重试    requestId=r1
+用户再次点击     requestId=r1
+查询订单结果     requestId=r1
+```
+
+用户开始一笔全新的购买时，才生成新的 `requestId`。
+
+## 4. 后端不能只把 `requestId` 放在内存里
+
+`requestId` 最终要关联到数据库中的一条请求记录。
+
+只放在 Java 的 `Future`、线程池或本地 `HashMap` 里，会遇到几个问题。
+
+- 请求重试可能被转发到另一台应用
+- 应用重启后，内存里的记录会丢失
+- HTTP 请求已经结束后，外部接口无法直接访问原来的 `Future`
+- 多台应用需要共同判断同一个请求是否已经处理过
+
+所以 `requestId` 查询的目标应该是持久化请求记录。
+
+最小改造可以给现有的 `stock_log` 增加这些字段。
+
+```text
+user_id
+request_id
+promo_id
+item_id
+amount
+stock_log_id
+order_id
+status
+fail_code
+fail_message
+created_at
+updated_at
+```
+
+并增加唯一约束：
+
+```text
+(user_id, request_id)
+```
+
+这条约束表示：
+
+> 同一个用户使用同一个 `requestId`，数据库里只能登记一条请求。
+
+如果希望职责更清楚，也可以单独建立 `order_request` 表保存请求状态，再通过 `stock_log_id` 关联库存流水。当前项目沿用 `stock_log` 做最小改造也可以。
+
+## 5. 后端收到请求后怎么管理
+
+后端收到请求 `r1` 后，按这个顺序处理。
+
+### 第一步，确认用户身份
+
+用户 ID 从登录态或 Redis 会话中获取。查询时使用服务端确认的用户 ID，页面只提交 `requestId`。
+
+后端实际查询的是：
+
+```text
+当前登录用户 + requestId=r1
+```
+
+这样其他用户即使猜到了 `r1`，也无法查询这笔请求。
+
+### 第二步，先查有没有旧请求
+
+如果数据库里已经有：
+
+```text
+user_id = 9
+request_id = r1
+```
+
+后端就先读取旧状态。
+
+购买参数也要一起核对。
+
+```text
+promoId
+itemId
+amount
+```
+
+参数完全相同，就返回原来的状态。
+
+例如原请求已经成功：
+
+```text
+r1 → 成功 → orderId=O123
+```
+
+用户再次提交 `r1` 时，后端直接返回 `O123`，不会重新扣库存，也不会重新创建订单。
+
+如果用户第一次用 `r1` 买 1 件，第二次拿 `r1` 改成 2 件，后端应该拒绝。一个请求号只能代表一组固定的购买参数。
+
+### 第三步，没有旧请求时才登记新请求
+
+数据库里没有 `r1`，才把它登记成一笔新请求。
+
+建议在任务进入线程池之前就创建请求记录。
+
+例如：
+
+```text
+requestId=r1
+status=QUEUED
+```
+
+然后再把下单任务提交给线程池。
+
+这样任务即使还没有轮到工作线程执行，查单接口也能查到它正在排队。
+
+### 第四步，任务执行过程中更新状态
+
+工作线程取到任务后，把状态改成：
+
+```text
+PROCESSING
+```
+
+然后创建库存流水，得到 `stockLogId`，再进入现有的 RocketMQ 事务下单流程。
+
+订单事务成功后，保存：
+
+```text
+status=SUCCESS
+stockLogId=S123
+orderId=O123
+```
+
+订单事务明确回滚后，保存：
+
+```text
+status=FAILED
+failCode=STOCK_NOT_ENOUGH
+```
+
+如果 MQ 事务结果暂时无法确认，就保持：
+
+```text
+status=PENDING
+```
+
+后续通过 RocketMQ 回查或补偿流程确认最终结果。
+
+## 6. 状态可以怎么设计
+
+为了让页面容易理解，可以使用下面这些状态。
+
+| 状态 | 含义 | 页面显示 |
+| --- | --- | --- |
+| `QUEUED` | 请求已经登记，任务正在排队 | 订单确认中 |
+| `PROCESSING` | 工作线程已经开始处理 | 订单确认中 |
+| `PENDING` | MQ 或事务结果暂时无法确认 | 订单确认中 |
+| `SUCCESS` | 订单事务已经提交 | 下单成功，显示订单号 |
+| `FAILED` | 后端已经确认订单失败 | 下单失败，显示失败原因 |
+| `REJECTED` | 队列满，请求没有被接受 | 系统繁忙，可以稍后重试 |
+
+当前项目已有 `stock_log.status` 的三态设计。
+
+```text
+status=1  已登记，结果待确认
+status=2  订单事务成功
+status=3  订单事务回滚
+```
+
+这个三态可以继续使用。为了完整表示任务还在队列中的情况，可以再增加请求记录状态，或者把“队列中”也纳入请求状态管理。
+
+## 7. 查单接口怎么使用
+
+新增接口：
+
+```text
+GET /order/result?requestId=r1
+```
+
+这个接口只查询状态，不重新创建订单。
+
+服务端根据当前登录用户和 `r1` 查询请求记录。
+
+| 查询结果 | 接口返回 |
+| --- | --- |
+| `QUEUED`、`PROCESSING`、`PENDING` | 订单确认中 |
+| `SUCCESS` | 下单成功和 `orderId` |
+| `FAILED` | 下单失败和失败原因 |
+| `REJECTED` | 本次没有进入下单流程，可以继续使用 `r1` 重试 |
+| 查询不到记录 | 尚未登记，或者请求还没有被系统接受 |
+
+页面收到“订单确认中”以后，可以间隔一段时间查询。
+
+例如：
+
+```text
+第 1 次，等待 500 毫秒
+第 2 次，等待 1 秒
+第 3 次，等待 2 秒
+后续最多每隔几秒查一次
+```
+
+查询到成功或明确失败后停止查询，避免大量用户持续刷查单接口。
+
+## 8. 用户再次点击下单按钮怎么处理
+
+页面再次点击时有两种处理方式。
+
+### 推荐方式
+
+页面发现当前请求还是 `pending`，直接调用查单接口：
+
+```text
+GET /order/result?requestId=r1
+```
+
+### 用户确实重新提交了下单请求
+
+页面再次调用：
+
+```text
+POST /order/createorder
+requestId=r1
+```
+
+后端先查 `(user_id, requestId)`。
+
+- 已成功，返回原订单
+- 正在处理中，返回待确认
+- 已失败，返回原失败结果
+- 已拒绝且没有进入线程池，可以继续尝试入队
+- 没有记录，才创建新的请求记录
+
+即使两个请求同时到达两台应用，数据库唯一约束也会保证只有一个请求能成功登记 `r1`。
+
+因此：
+
+```text
+用户重复点击
+    ↓
+两个 HTTP 请求
+    ↓
+两个应用实例同时抢着登记 r1
+    ↓
+数据库唯一约束只允许一个成功
+    ↓
+最终只执行一笔下单
+```
+
+## 9. `requestId` 什么时候结束
+
+`requestId` 的生命周期一般是：
+
+```text
+生成
+  ↓
+提交
+  ↓
+排队
+  ↓
+处理中
+  ↓
+成功或失败
+  ↓
+页面结束轮询
+```
+
+页面看到成功或失败后，可以清除本地的“当前待处理请求”。
+
+服务端的请求记录要保留一段时间，不能订单一成功就马上删除。否则用户稍后再次提交同一个 `requestId`，数据库找不到原记录，可能被当成新请求。
+
+保留时间应该覆盖用户可能的重试和查单窗口。具体保留多久，需要结合业务要求确定。清理历史记录时，也要避免旧的 `requestId` 被重新使用。
+
+`requestId` 的生命周期还要和秒杀令牌的生命周期分开处理。令牌过期后，如果数据库已经有这笔请求，用户查询原请求仍然应该能够拿到原结果。
+
+## 10. 当前方案需要补齐的一点
+
+当前文档里的设计是在**下单工作线程开始执行时**才写入 `stock_log`。这会带来一个情况。
+
+```text
+任务已经进入线程池
+    ↓
+任务还在排队
+    ↓
+用户用 requestId 查结果
+    ↓
+数据库暂时还没有流水
+```
+
+此时接口只能返回“暂未查到”，无法准确区分任务正在排队还是请求没有被接受。
+
+要把 `requestId` 管理完整，建议在提交线程池之前先落一条请求记录，状态设置为 `QUEUED`。工作线程开始后，再补充 `stockLogId` 并更新为 `PROCESSING`。
+
+完整关系会变成：
+
+```text
+requestId=r1
+    ↓
+请求记录 status=QUEUED
+    ↓
+线程池任务开始
+    ↓
+stockLogId=S123
+    ↓
+订单事务成功
+    ↓
+orderId=O123，status=SUCCESS
+```
+
+这样 `requestId` 就不依赖某个 Tomcat 线程、某个 Java 工作线程或某个应用实例。用户无论遇到超时、重复点击、页面刷新，还是请求被转发到另一台应用，都能通过同一个编号找到这次购买的最终状态。
+
+> requestId是页面生成的，什么时候页面会生成一个新的requestId？
+
+`requestId` 代表的是**一次购买意图**。它不是每发一次 HTTP 请求就生成一个，而是用户开始一笔新的购买时生成一个。
+
+## 第一次点击下单时生成
+
+假设用户要买活动 7 的商品 42，数量是 1。
+
+用户第一次点击下单时，页面先记录本次购买参数：
+
+```text
+活动：7
+商品：42
+数量：1
+```
+
+然后生成：
+
+```text
+requestId = r1
+```
+
+页面保存这组信息，再把 `r1` 传给后端。
+
+```text
+第一次提交
+requestId = r1
+promoId = 7
+itemId = 42
+amount = 1
+```
+
+从这一刻开始，`r1` 就代表这次购买。
+
+## 这些情况继续使用原来的 `requestId`
+
+只要用户的意思还是“继续确认刚才那次购买”，就继续使用 `r1`。
+
+### HTTP 请求超时
+
+```text
+第一次请求使用 r1
+请求超时
+再次提交仍然使用 r1
+```
+
+### 页面没有收到响应
+
+后端可能已经创建了订单，只是响应在网络中丢了。页面继续使用 `r1` 查询。
+
+```text
+GET /order/result?requestId=r1
+```
+
+### 用户再次点击下单按钮
+
+如果上一笔还处于“订单确认中”，再次点击代表用户想确认原来的购买，继续使用 `r1`。
+
+后端查到 `r1` 已经成功，就直接返回原订单。查到还在处理中，就继续返回“订单确认中”。
+
+### 浏览器刷新
+
+页面把正在处理的请求信息保存在 `sessionStorage` 或其他页面状态中。刷新以后恢复 `r1`，继续查原来的结果。
+
+## 什么时候生成新的 `requestId`
+
+下面这些情况，代表用户开始了一笔新的购买，页面生成新的编号。
+
+### 上一笔已经成功，用户想再次购买
+
+```text
+第一次购买：r1，订单 O1001，已成功
+用户再次点击购买
+新的购买：r2
+```
+
+`r2` 会代表另一笔订单。
+
+### 用户修改了购买内容
+
+例如原来是：
+
+```text
+商品 42，数量 1，requestId = r1
+```
+
+后来用户改成：
+
+```text
+商品 42，数量 2
+```
+
+这已经变成了另一组购买参数，需要生成：
+
+```text
+requestId = r2
+```
+
+活动、商品或购买数量发生变化，都应生成新的请求号。
+
+### 上一笔已经明确失败，用户重新发起购买
+
+例如后端已经明确返回库存不足：
+
+```text
+r1 → 失败
+```
+
+用户过一会儿又重新尝试购买，这属于新的一次下单尝试，生成 `r2`。
+
+如果只是队列满了，后端明确告诉用户“这次请求没有进入下单流程”，可以继续使用原来的 `r1` 重试。因为这次购买还没有真正被系统接受。
+
+### 用户明确放弃旧请求，开始另一笔购买
+
+如果旧请求还在确认中，用户又选择了另一件商品，可以生成新的 `requestId`。旧的 `r1` 仍然要保留一段时间，用来查询它最终有没有成单。
+
+## 双击按钮时怎么办
+
+用户快速双击，页面最好只生成一个 `requestId`。
+
+```text
+第一次点击生成 r1
+第二次点击发现 r1 还在提交中
+第二次请求继续使用 r1
+```
+
+后端收到两个带 `r1` 的请求后，也只允许其中一个登记成功。另一个读取已有记录并返回原状态。
+
+这样可以避免双击产生两个订单。
+
+## 页面可以怎么判断是否生成新的编号
+
+页面可以维护一个“当前购买请求”。
+
+```json
+{
+  "requestId": "r1",
+  "promoId": 7,
+  "itemId": 42,
+  "amount": 1,
+  "status": "PENDING"
+}
+```
+
+用户点击下单时，页面按照下面的逻辑判断。
+
+| 当前情况 | 页面动作 |
+| --- | --- |
+| 没有正在处理的购买 | 生成新的 `requestId` |
+| 同一商品、同一活动、同一数量仍在处理中 | 继续使用旧的 `requestId` |
+| 请求超时或响应丢失 | 继续使用旧的 `requestId` 查询 |
+| 已经成功，用户想再买一次 | 生成新的 `requestId` |
+| 已经明确失败，用户重新尝试 | 生成新的 `requestId` |
+| 商品、活动或数量改变 | 生成新的 `requestId` |
+| 请求被明确拒绝，根本没有进入系统 | 可以复用旧的 `requestId` 重试 |
+
+可以把它理解成一句话：
+
+> **同一笔购买一直用同一个 `requestId`，真正开始下一笔购买时才换新的。**
+
+## `requestId` 和下单参数要绑定
+
+后端第一次登记 `r1` 时，需要同时保存：
+
+```text
+用户 ID：9
+requestId：r1
+活动 ID：7
+商品 ID：42
+数量：1
+```
+
+后面再次收到 `r1`，后端必须核对这些参数。
+
+如果第一次是：
+
+```text
+r1 + 商品 42 + 数量 1
+```
+
+第二次却变成：
+
+```text
+r1 + 商品 42 + 数量 2
+```
+
+后端应拒绝，因为同一个 `requestId` 只能代表同一组购买内容。
+
+数据库可以增加唯一约束：
+
+```text
+(user_id, request_id)
+```
+
+它保证同一个用户使用同一个请求号时，最多只有一条请求记录。
+
+## 一句话记忆
+
+可以这样记：
+
+> 页面第一次发起一笔购买时生成 `requestId`。超时、断网、重复点击、查询结果都沿用它。订单已经结束，或者购买内容发生变化，才生成新的 `requestId`。
+
+当前项目里的 `requestId` 仍属于待实施的优化方案，现有代码主要使用后台生成的 `stockLogId`，还没有完整实现页面生成请求号、保存请求号和查单接口。
+
+> 我的理解：
+> 给\`(user_id, request_id)\` 增加唯一约束（在 stock_log 中），这条唯一约束是防止重复下单的核心。用户再次点击是会带着同样的 requestId 调下单接口，发现有一条下单记录，就查 stock_log.status，并返回相应的状态。
+>
+> 就是下单接口统一成了用requestId的接口，每次调用都需要requestId是吧。
+> 如果不是那么是如何区分第一次下单和之后的查询订单？
+
+你的理解基本正确。按这套优化方案，`requestId` 应该成为**下单请求的必填幂等键**。
+
+但要区分两种接口：
+
+- `POST /order/createorder` 用来提交下单
+- `GET /order/result?requestId=r1` 用来查询结果
+
+两个接口都可以带同一个 `requestId`，但是作用不同。
+
+## 1. 第一次下单怎么判断
+
+页面第一次购买时生成：
+
+```text
+requestId = r1
+```
+
+然后调用：
+
+```http
+POST /order/createorder
+```
+
+请求参数大致是：
+
+```json
+{
+  "requestId": "r1",
+  "promoId": 7,
+  "itemId": 42,
+  "amount": 1
+}
+```
+
+后端收到后，按当前登录用户查询：
+
+```text
+(user_id = 当前用户, request_id = r1)
+```
+
+如果数据库没有这条记录，就认为这是这次购买的第一次提交。
+
+后端随后做这些事：
+
+```text
+1. 创建请求记录
+2. 记录用户、活动、商品、数量和 requestId
+3. 把请求放入下单线程池
+4. 等待一小段时间
+5. 返回成功、失败或订单确认中
+```
+
+例如：
+
+```json
+{
+  "status": "PENDING",
+  "requestId": "r1",
+  "message": "订单确认中"
+}
+```
+
+## 2. 用户再次点击下单怎么处理
+
+用户再次点击时，页面仍然发送：
+
+```json
+{
+  "requestId": "r1",
+  "promoId": 7,
+  "itemId": 42,
+  "amount": 1
+}
+```
+
+后端再次查询：
+
+```text
+(user_id = 当前用户, request_id = r1)
+```
+
+这次已经有记录了，于是后端不会重新创建任务，而是读取已有状态。
+
+| `stock_log.status` | 后端返回 |
+| --- | --- |
+| `1` | 订单确认中 |
+| `2` | 下单成功，并返回原订单号 |
+| `3` | 下单失败，并返回失败原因 |
+
+所以，重复调用下单接口时，实际上变成了：
+
+> 用同一个 `requestId` 重放原请求，返回原来的处理结果。
+
+它不会再扣一次库存，也不会再创建一笔新订单。
+
+## 3. 查询订单状态怎么处理
+
+用户收到“订单确认中”以后，页面可以调用单独的查询接口：
+
+```http
+GET /order/result?requestId=r1
+```
+
+这个接口只做查询，不会创建订单，也不会把请求重新放入下单线程池。
+
+它还是按照当前用户和 `requestId` 查询：
+
+```text
+(user_id = 当前用户, request_id = r1)
+```
+
+查询结果可能是：
+
+```json
+{
+  "status": "PENDING",
+  "requestId": "r1",
+  "message": "订单确认中"
+}
+```
+
+也可能是：
+
+```json
+{
+  "status": "SUCCESS",
+  "requestId": "r1",
+  "orderId": "O123",
+  "message": "下单成功"
+}
+```
+
+或者：
+
+```json
+{
+  "status": "FAILED",
+  "requestId": "r1",
+  "message": "库存不足"
+}
+```
+
+所以，**第一次下单和后续查询不是靠 `requestId` 区分的，而是靠接口本身区分的**。
+
+| 调用 | 接口 | 作用 |
+| --- | --- | --- |
+| 第一次提交 | `POST /order/createorder` | 创建请求并尝试下单 |
+| 下单超时后重试 | `POST /order/createorder` | 使用原请求号查重并返回原状态 |
+| 查询处理进度 | `GET /order/result` | 只读取原请求状态 |
+
+## 4. 整个过程串起来
+
+```text
+页面生成 requestId=r1
+        ↓
+第一次调用 POST /order/createorder，带 r1
+        ↓
+数据库没有 r1
+        ↓
+创建请求记录并提交下单任务
+        ↓
+500 毫秒内完成？
+        ↓
+是，直接返回成功或失败
+        ↓
+否，返回订单确认中
+        ↓
+页面调用 GET /order/result?requestId=r1
+        ↓
+查询 status
+        ↓
+status=1，继续查询
+status=2，返回订单号
+status=3，返回失败
+```
+
+如果用户这时又点击了一次下单按钮：
+
+```text
+再次调用 POST /order/createorder，仍然带 r1
+        ↓
+数据库发现 r1 已经存在
+        ↓
+读取原记录状态
+        ↓
+返回原状态
+        ↓
+不重新创建订单
+```
+
+## 5. 唯一约束在这里起什么作用
+
+数据库增加：
+
+```text
+UNIQUE(user_id, request_id)
+```
+
+它保证同一个用户的同一个请求号只能登记一次。
+
+例如两个 HTTP 请求同时带着 `r1` 到达两台应用：
+
+```text
+应用 A：尝试登记 user_id=9, request_id=r1
+应用 B：也尝试登记 user_id=9, request_id=r1
+```
+
+最终只有一个能插入成功。另一个遇到唯一键冲突后，读取已经存在的记录并返回原状态。
+
+这解决了并发重复提交的问题。
+
+需要同时校验购买参数。第一次提交是：
+
+```text
+r1 + 商品 42 + 数量 1
+```
+
+后面如果有人拿着相同的 `r1` 改成：
+
+```text
+r1 + 商品 42 + 数量 2
+```
+
+后端应拒绝，因为一个 `requestId` 只能代表一组固定的购买内容。
+
+## 6. 有一个实现细节需要特别注意
+
+如果只在下单工作线程真正开始执行时，才往 `stock_log` 写入记录，那么任务还在队列里排队时，查询接口可能查不到 `r1`。
+
+更完整的做法是把请求记录提前创建：
+
+```text
+第一次收到 POST 请求
+        ↓
+先创建 requestId=r1 的记录，状态为 QUEUED
+        ↓
+再把任务放进线程池
+        ↓
+工作线程开始执行，改为 PROCESSING
+        ↓
+订单成功，改为 SUCCESS
+        ↓
+订单回滚，改为 FAILED
+```
+
+这样用户刚提交请求就能查到状态，也能区分：
+
+- 请求根本没有被接受
+- 请求已经排队
+- 请求正在执行
+- 请求已经成功
+- 请求已经失败
+
+当前项目已有 `stock_log.status` 的三态设计，`1` 表示待确认，`2` 表示成功，`3` 表示回滚。要完整支持“排队中”，可以在 `stock_log` 里提前登记，或者增加一张专门的请求表。
+
+## 一句话总结
+
+按优化后的设计：
+
+> `requestId` 是下单接口的必填幂等键。第一次调用没有记录就创建请求，后续使用同一个 `requestId` 调下单接口时只读取原状态。用户查询进度时调用单独的 `GET /order/result` 接口。接口路径决定是提交还是查询，`requestId` 负责确定查询和操作的是哪一次购买。
+
+Model changed
+
+gpt-6.2-sol -> gpt-6.2-astra
+
+> 这就是一人一单吗，怎么跟常见的一人一单实现不一样。
+>
+> 另外考虑：
+>
+> 文档用一场 **100 件库存的秒杀**串起三个问题。
+>
+> 1. **下单等太久，用户再点一次怎么办？** 给 HTTP 等待设时限，超时后用原请求号查结果，避免同一次购买重复成单。
+> 2. **同一个人点十次，为什么会扣十份资格？** 把查重、发令牌和扣额度放进同一次 Redis 脚本。有效令牌直接复用，新发一枚才扣一份额度。
+> 3. **应用从一台扩到两台，怎么守住总放行量？** 两台共用 Redis 里的活动配额，Guava 保护各自的应用进程，Nginx 提前挡住高频请求。
+>
+> 这个D:\workspace\dianshangmiaosha\docs\qa\流量治理高价值优化说明.md 中的方案是最优方案吗？考虑城市常见的秒杀场景业务
+
+<details><summary>4 previous messages</summary>
+
+> 我先把“请求幂等”和“业务上的一人一单”拆开，再对照当前项目的订单表、库存流水和三项方案判断哪些是必要方案，哪些还缺一层业务约束。
+>
+> <details><summary>Ran 4 commands</summary>
+>
+> - Ran ``rg -n -C 4 'CREATE TABLE `order_info`|CREATE TABLE `stock_log`|UNIQUE|unique|user_id|promo_id|item_id|request_id|stock_log_id' sql/miaosha.sql src/main/java/com/imooc/miaoshaproject/dataobject src/main/resources/mapping docs/reference/hmdp-plus-comparison.md docs/roadmap/roadmap-v2.md``
+> - Ran `Get-Content -LiteralPath 'docs/qa/流量治理高价值优化说明.md' -Encoding UTF8 | Select-Object -First 125`
+> - Ran `$request = @{ project = 'D-workspace-dianshangmiaosha'; name_pattern = 'createOrder|StockConsumeService|transactionAsyncReduceStock|generateSecondKillToken|OrderModel|StockLogDO'; limit = 40 } | ConvertTo-Json -Compress; codebase-memory-mcp cli search_graph $request`
+> - Ran `$lines = Get-Content -LiteralPath 'sql/miaosha.sql' -Encoding UTF8; for ($i=58; $i -lt 140; $i++) { '{0}: {1}' -f ($i+1), $lines[$i] }
+> $stock = Get-Content -LiteralPath 'src/main/java/com/imooc/miaoshaproject/service/impl/OrderServiceImpl.java' -Encoding UTF8; for ($i=80; $i -lt 220; $i++) { '{0}: {1}' -f ($i+1), $stock[$i] }
+> $ctrl = Get-Content -LiteralPath 'src/main/java/com/imooc/miaoshaproject/controller/OrderController.java' -Encoding UTF8; for ($i=155; $i -lt 290; $i++) { '{0}: {1}' -f ($i+1), $ctrl[$i] }`
+>
+> </details>
+>
+> 这里要先把两个概念分开：`requestId` 解决“同一次请求重复提交”，业务上的“一人一单”解决“同一个用户不能买第二次”。我再结合当前表结构和三项方案，给出它们各自解决什么、还缺什么，以及更适合常见秒杀业务的落地顺序。
+>
+> <details><summary>Ran 2 commands, searched the web</summary>
+>
+> Searched the web for `site:dev.mysql.com/doc/refman/8.0/en/create-table-foreign-keys.html unique index duplicate key MySQL official`
+>
+> - Ran `$lines = Get-Content -LiteralPath 'src/main/java/com/imooc/miaoshaproject/service/impl/OrderServiceImpl.java' -Encoding UTF8; for ($i=88; $i -lt 215; $i++) { '{0}: {1}' -f ($i+1), $lines[$i] }`
+>
+> Searched the web for `MySQL 8.0 Reference Manual unique indexes duplicate key official`
+>
+> - Ran `$p = Get-Content -LiteralPath 'src/main/java/com/imooc/miaoshaproject/service/impl/PromoServiceImpl.java' -Encoding UTF8; for ($i=70; $i -lt 180; $i++) { '{0}: {1}' -f ($i+1), $p[$i] }
+> $ctrl = Get-Content -LiteralPath 'src/main/java/com/imooc/miaoshaproject/controller/OrderController.java' -Encoding UTF8; for ($i=155; $i -lt 245; $i++) { '{0}: {1}' -f ($i+1), $ctrl[$i] }`
+>
+> </details>
+</details>
+
+## 先说结论
+
+文档第一项主要解决的是**请求幂等**。
+
+它保证：
+
+> 同一个用户用同一个 `requestId` 重试多次，最终只对应同一笔请求和同一笔订单。
+
+常见业务里的“一人一单”解决的是另一件事：
+
+> 同一个用户在同一场活动里，即使换了新的 `requestId`，也不能再买第二次。
+
+这两个规则需要同时存在。
+
+---
+
+## 用一个例子看区别
+
+假设用户 `9` 参加活动 `7`。
+
+### 第一次下单
+
+```text
+用户：9
+活动：7
+requestId：r1
+```
+
+最终生成订单 `O1001`。
+
+系统记录：
+
+```text
+(用户9, requestId=r1) → O1001
+(用户9, 活动7)        → O1001
+```
+
+### 用户因为超时再次点击
+
+页面仍然使用 `r1`：
+
+```text
+用户：9
+活动：7
+requestId：r1
+```
+
+后端查到：
+
+```text
+(user_id=9, request_id=r1)
+```
+
+于是直接返回订单 `O1001`，不会重新创建订单。
+
+这叫**请求幂等**。
+
+### 用户清空页面后重新发起一次购买
+
+这次页面生成了新的请求号：
+
+```text
+用户：9
+活动：7
+requestId：r2
+```
+
+如果系统只有：
+
+```text
+UNIQUE(user_id, request_id)
+```
+
+那么 `(9, r2)` 没有重复，第二次请求仍然可能创建订单 `O1002`。
+
+所以：
+
+```text
+requestId 唯一
+```
+
+只能防止同一个请求被重复执行，无法阻止用户换一个新的请求号继续购买。
+
+真正的一人一单还需要：
+
+```text
+UNIQUE(user_id, promo_id)
+```
+
+或者建立一张专门的秒杀购买记录表，对用户和活动建立唯一约束。
+
+---
+
+## 两个唯一约束分别管什么
+
+可以把它们理解成两道不同的门。
+
+| 唯一约束 | 管理的问题 |
+| --- | --- |
+| `(user_id, request_id)` | 同一次请求重试多次，只执行一次 |
+| `(user_id, promo_id)` | 同一个用户参加同一活动，只能成功一次 |
+
+完整流程是：
+
+```text
+用户 9 第一次参加活动 7
+requestId = r1
+        ↓
+允许创建订单 O1001
+
+用户 9 因网络超时继续提交 r1
+        ↓
+找到原请求
+        ↓
+返回 O1001
+
+用户 9 换成新的 r2 再提交
+        ↓
+requestId 没重复
+        ↓
+继续检查 user_id + promo_id
+        ↓
+发现用户 9 已经买过活动 7
+        ↓
+拒绝第二笔订单
+```
+
+所以，一人一单应该是：
+
+```text
+请求幂等 + 业务购买限制
+```
+
+## 当前项目还没有完整实现一人一单
+
+当前项目的 `order_info` 表只有订单 ID 主键，用户和活动字段没有建立唯一约束。 [order_info 表结构](/D:/workspace/dianshangmiaosha/sql/miaosha.sql:62)
+
+当前 `stock_log` 表只有 `stock_log_id` 主键，也没有 `user_id`、`promo_id` 或 `request_id`。 [stock_log 表结构](/D:/workspace/dianshangmiaosha/sql/miaosha.sql:120)
+
+当前下单入口也没有接收 `requestId`。 [当前下单接口](/D:/workspace/dianshangmiaosha/src/main/java/com/imooc/miaoshaproject/controller/OrderController.java:161)
+
+订单事务主要做了 Redis 扣库存、写订单、更新销量和更新库存流水状态，没有检查“这个用户是否已经买过这场活动”。 [订单创建逻辑](/D:/workspace/dianshangmiaosha/src/main/java/com/imooc/miaoshaproject/service/impl/OrderServiceImpl.java:175)
+
+项目里的对照文档也明确写了，当前 `(user_id, request_id)` 只能识别同一次请求，换一个请求号仍然可以继续下单，活动级一人一单属于待补充规则。 [项目方案对照](/D:/workspace/dianshangmiaosha/docs/reference/hmdp-plus-comparison.md:16)
+
+## 文档中的三个方案分别在解决什么
+
+### 第一项，超时查单
+
+```text
+给 HTTP 等待设置时限
+使用 requestId 查询原请求结果
+```
+
+它解决的是：
+
+- HTTP 请求长时间占用 Tomcat 线程
+- 用户看见超时后重复点击
+- 同一次请求重复创建订单
+- 页面不知道原请求最终成功还是失败
+
+它属于**请求幂等和结果可查**。
+
+这一项仍然需要增加“一人一单”检查，否则用户换一个 `requestId` 仍然可能再次购买。
+
+### 第二项，令牌发放查重
+
+```text
+同一个用户重复领取有效令牌时，直接复用旧令牌
+```
+
+它解决的是：
+
+- 用户连续点击领取资格
+- 同一个用户反复消耗活动大闸额度
+- 令牌已经存在，却又重复生成新令牌
+
+它属于**资格发放幂等和配额保护**。
+
+它也不能直接代表一人一单。一个用户拿到一枚有效令牌，只说明用户具备下单资格。最终能不能成功创建订单，还需要在订单环节检查：
+
+```text
+这个用户是否已经购买过这场活动
+```
+
+如果业务规定令牌只能使用一次，还需要再增加令牌消费状态，例如：
+
+```text
+未使用 → 已使用
+```
+
+令牌发放时复用旧令牌，和下单时消费令牌，是两件不同的事情。
+
+### 第三项，多实例共享限流
+
+```text
+两台应用共同扣 Redis 中的活动限流额度
+```
+
+它解决的是：
+
+- 一台机器每秒放行 5 个请求
+- 扩成两台以后变成每秒放行接近 10 个请求
+- 两台机器合计流量超过数据库和 MQ 的承受能力
+
+它属于**集群流量控制**。
+
+它控制的是“每秒允许多少请求进入”，不会判断“这个用户是否已经买过”。
+
+---
+
+## 这份方案是不是最优方案
+
+作为当前项目的**第一版高价值优化路线**，三个方向是对的。
+
+作为常见电商秒杀业务的完整方案，还需要补上“一人一单”和更完整的异步受理设计。
+
+### 第一项可以继续优化
+
+文档当前建议把 `requestId` 加到 `stock_log` 里。这样可以作为最小改造方案，但 `stock_log` 当前承担的是库存扣减和 MQ 事务记录。
+
+我更建议增加一张独立的请求表，例如：
+
+```text
+order_request
+```
+
+它专门保存：
+
+```text
+request_id
+user_id
+promo_id
+item_id
+amount
+status
+stock_log_id
+order_id
+fail_reason
+created_at
+updated_at
+```
+
+建立：
+
+```text
+UNIQUE(user_id, request_id)
+```
+
+状态可以是：
+
+```text
+QUEUED
+PROCESSING
+PENDING
+SUCCESS
+FAILED
+REJECTED
+```
+
+这样任务一进入系统就可以登记为 `QUEUED`。用户查单时能知道它确实已经被系统接收，任务还在排队时也不会出现“查不到记录”的模糊状态。
+
+`stock_log` 继续负责库存流水，`order_request` 负责请求状态，`order_info` 或秒杀购买记录负责最终订单。
+
+这是我基于当前项目职责划分和排队任务可查询性做的设计选择。
+
+### 一人一单需要增加最终业务约束
+
+常见实现一般有两层。
+
+第一层使用 Redis 做快速拦截。
+
+```text
+promo_user_claim:{promoId}:{userId}
+```
+
+如果 Redis 中已经有标记，就快速返回“已经参加过”。
+
+第二层使用数据库唯一约束做最终裁决。
+
+例如建立秒杀购买记录表：
+
+```text
+seckill_user_order
+```
+
+并增加：
+
+```text
+UNIQUE(user_id, promo_id)
+```
+
+Redis 适合快速挡住重复请求，数据库唯一约束负责在并发竞争下保证最终正确。
+
+只做：
+
+```text
+先查询有没有订单
+再决定是否插入
+```
+
+无法解决两个请求同时查询、同时发现“没有订单”、然后同时插入的问题。并发下最终必须由唯一约束或同等强度的原子机制裁决。
+
+当前 `order_info.promo_id` 对普通订单默认是 `0`。如果直接给 `order_info` 增加 `(user_id, promo_id)` 唯一索引，可能把同一个用户的多个普通订单也限制住。更稳妥的方式是建立独立的秒杀订单表，或者调整普通订单和秒杀订单的字段设计。
+
+### 第一项在高并发场景下可以从“等待一段时间”继续升级
+
+当前方案用：
+
+```java
+future.get(500, TimeUnit.MILLISECONDS)
+```
+
+让 HTTP 请求最多等待一段时间。
+
+这适合当前代码的渐进式改造，可以保留“处理快的请求直接返回成功”的体验。
+
+更成熟的秒杀流程通常会在请求被系统接收后尽快返回：
+
+```text
+requestId
+订单确认中
+```
+
+后台通过可靠队列继续处理，页面通过查单接口获取最终结果。这样 Tomcat 请求线程不需要继续等待工作线程。
+
+当前项目使用的是进程内有界线程池。应用重启时，尚未开始处理的内存队列任务可能丢失。因此生产级方案还需要考虑让请求记录和后台任务具备持久化恢复能力，或者使用可靠消息队列承接下单任务。
+
+---
+
+## 更适合常见秒杀业务的完整方案
+
+可以把最终方案整理成下面这条链路：
+
+```text
+1. 页面生成 requestId
+        ↓
+2. 后端确认当前登录用户
+        ↓
+3. 先查 user_id + request_id
+        ↓
+4. 已存在，直接返回原请求状态
+        ↓
+5. 不存在，校验活动、令牌和库存资格
+        ↓
+6. Redis 快速检查用户是否参加过活动
+        ↓
+7. 创建 order_request，状态为 QUEUED
+        ↓
+8. 用 user_id + request_id 唯一约束防止重复登记
+        ↓
+9. 后台任务开始执行
+        ↓
+10. 在订单事务中用 user_id + promo_id 保证一人一单
+        ↓
+11. 扣库存、创建订单、更新请求状态
+        ↓
+12. 页面用 requestId 查询最终结果
+```
+
+如果用户重复点击：
+
+```text
+同一个 requestId
+```
+
+由请求幂等保证返回原结果。
+
+如果用户换了新的 `requestId`：
+
+```text
+同一个 user_id + promo_id
+```
+
+由一人一单约束拒绝第二次购买。
+
+## 面试时可以这样讲
+
+> 这里有两个幂等问题。第一个是请求幂等，用户因为超时、断网或重复点击，带着同一个 `requestId` 重试，系统要返回原来的请求结果，避免同一次购买生成两笔订单。第二个是业务上的一人一单，用户即使换了新的 `requestId`，同一场活动也不能再次购买，所以还要用 `user_id + promo_id` 做业务唯一约束。Redis 用来快速拦截，数据库唯一索引负责并发下的最终正确性。文档里的三项方案解决了请求可靠性、资格发放和集群限流，还需要把一人一单作为单独的业务约束补进去。
+
+最终可以这样评价这份文档：
+
+> **三项方案适合作为流量治理和稳定性优化的第一阶段。完整的常见秒杀方案还应增加活动级一人一单、可靠请求状态表和后台任务恢复机制。**

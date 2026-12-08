@@ -4,6 +4,66 @@
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.imooc.miaoshaproject.dao.StockLogStatusMapper">
 
+    <!-- 手工维护的完整字段映射，避免修改 MBG 自动生成的 StockLogDOMapper.xml。 -->
+    <resultMap id="StockLogFullMap" type="com.imooc.miaoshaproject.dataobject.StockLogDO">
+        <id column="stock_log_id" jdbcType="VARCHAR" property="stockLogId"/>
+        <result column="user_id" jdbcType="INTEGER" property="userId"/>
+        <result column="request_id" jdbcType="VARCHAR" property="requestId"/>
+        <result column="promo_id" jdbcType="INTEGER" property="promoId"/>
+        <result column="item_id" jdbcType="INTEGER" property="itemId"/>
+        <result column="amount" jdbcType="INTEGER" property="amount"/>
+        <result column="status" jdbcType="INTEGER" property="status"/>
+        <result column="order_id" jdbcType="VARCHAR" property="orderId"/>
+    </resultMap>
+
+    <sql id="Full_Column_List">
+        stock_log_id, user_id, request_id, promo_id, item_id, amount, status, order_id
+    </sql>
+
+    <!-- 按主键读取完整流水，供 MQ 状态判定和订单号回读使用。 -->
+    <select id="selectByStockLogId" resultMap="StockLogFullMap">
+        SELECT
+        <include refid="Full_Column_List"/>
+        FROM stock_log
+        WHERE stock_log_id = #{stockLogId,jdbcType=VARCHAR}
+    </select>
+
+    <!-- 按 (user_id, request_id) 命中联合唯一索引查询，支撑幂等预查、冲突回查和查单接口。 -->
+    <select id="selectByUserAndRequestId" resultMap="StockLogFullMap">
+        SELECT
+        <include refid="Full_Column_List"/>
+        FROM stock_log
+        WHERE user_id = #{userId,jdbcType=INTEGER}
+          AND request_id = #{requestId,jdbcType=VARCHAR}
+    </select>
+
+    <!-- 登记 status=1 的初始流水，由数据库唯一索引 uk_user_request 保证并发请求只落一行。 -->
+    <insert id="insertWithRequestId" parameterType="com.imooc.miaoshaproject.dataobject.StockLogDO">
+        INSERT INTO stock_log (stock_log_id, user_id, request_id, promo_id, item_id, amount, status, order_id)
+        VALUES (
+            #{stockLogId,jdbcType=VARCHAR},
+            #{userId,jdbcType=INTEGER},
+            #{requestId,jdbcType=VARCHAR},
+            #{promoId,jdbcType=INTEGER},
+            #{itemId,jdbcType=INTEGER},
+            #{amount,jdbcType=INTEGER},
+            #{status,jdbcType=INTEGER},
+            #{orderId,jdbcType=VARCHAR}
+        )
+    </insert>
+
+    <!--
+        只允许 status=1 进入 status=2 并同步绑定 order_id。
+        已回滚的 status=3 不会被误改为成功，影响行数不为 1 时由调用方回滚整笔订单事务。
+    -->
+    <update id="markCommittedIfPending">
+        UPDATE stock_log
+        SET status = 2,
+            order_id = #{orderId,jdbcType=VARCHAR}
+        WHERE stock_log_id = #{stockLogId,jdbcType=VARCHAR}
+          AND status = 1
+    </update>
+
     <!--
         只允许 status=1 进入 status=3。
         已提交的 status=2 不能被事务回滚回调覆盖，重复回调也不会重复改写已处理状态。

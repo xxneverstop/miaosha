@@ -142,15 +142,19 @@ try {
         token = $loginToken; itemId = 6; promoId = 1; verifyCode = ''
     })
     if (-not $promoToken) { throw '接口返回成功，但未发放秒杀令牌。' }
-    $null = Invoke-TestApi '/order/createorder' @{
-        token = $loginToken; itemId = 6; promoId = 1; promoToken = $promoToken; amount = 1
+    $requestId = [guid]::NewGuid().ToString('N')
+    $orderResult = Invoke-TestApi '/order/createorder' @{
+        token = $loginToken; itemId = 6; promoId = 1; promoToken = $promoToken; amount = 1; requestId = $requestId
     }
 
     Write-Host '[5/6] 核对订单事务和库存流水，等待 RocketMQ 同步' -ForegroundColor Cyan
     $orderLog = Wait-AppLog "Order committed, userId=$userId, orderId=([0-9]+), stockLogId=([a-f0-9]{32})" '下单接口返回成功，但未找到本轮订单和库存流水的关联日志。'
     $orderId = $orderLog.Groups[1].Value
     $stockLogId = $orderLog.Groups[2].Value
-    Write-Host "      orderId=$orderId  stockLogId=$stockLogId"
+    if ($orderResult -and $orderResult.orderId -and $orderResult.orderId -ne $orderId) {
+        throw "下单响应返回的 orderId ($($orderResult.orderId)) 与后端提交日志 ($orderId) 不一致。"
+    }
+    Write-Host "      requestId=$requestId  orderId=$orderId  stockLogId=$stockLogId"
 
     $order = Read-TestSql "SELECT CONCAT_WS('|', id, item_id, promo_id, amount) FROM order_info WHERE user_id = $userId;"
     $stockLog = Read-TestSql "SELECT CONCAT_WS('|', item_id, amount, status) FROM stock_log WHERE stock_log_id = '$stockLogId';"

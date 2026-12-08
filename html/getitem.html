@@ -91,6 +91,122 @@ function getParam(paramName) {
 } 
 
 var g_itemVO = {};
+// 保存当前尚未拿到明确终态的下单请求号，超时、断网或 pending 时复用原号避免重单。
+var g_pendingRequestId = null;
+// 提交防重锁，避免用户双击或连续点击并发发出多笔请求。
+var g_orderSubmitting = false;
+
+/**
+ * 生成客户端单次购买意图对应的请求号（32 位十六进制字符串）。
+ */
+function generateRequestId(){
+	return 'xxxxxxxxxxxx4xxxyxxxxxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+		var r = Math.random() * 16 | 0;
+		var v = c == 'x' ? r : (r & 0x3 | 0x8);
+		return v.toString(16);
+	});
+}
+
+/**
+ * 获取当前下单使用的请求号：已有待确认请求号时直接复用，否则新建。
+ */
+function getOrCreatePendingRequestId(){
+	if(!g_pendingRequestId){
+		g_pendingRequestId = generateRequestId();
+	}
+	return g_pendingRequestId;
+}
+
+/**
+ * 收到 pending 或网络超时后，用原 requestId 轮询服务端查单结果，避免重复提交。
+ */
+function pollOrderResult(token, requestId, attempt){
+	var maxAttempts = 8;
+	if(attempt > maxAttempts){
+		g_orderSubmitting = false;
+		$("#createorder").attr("disabled", false);
+		alert("订单仍在确认中，请稍后再次点击下单或刷新查询，系统会复用原请求号不会重复下单");
+		return;
+	}
+	setTimeout(function(){
+		$.ajax({
+			type:"GET",
+			url:"http://"+g_host+"/order/result?token="+token+"&requestId="+encodeURIComponent(requestId),
+			xhrFields:{withCredentials:true},
+			success:function(data){
+				if(data.status == "success"){
+					g_pendingRequestId = null;
+					g_orderSubmitting = false;
+					var orderId = data.data && data.data.orderId ? data.data.orderId : "";
+					alert(orderId ? ("下单成功，订单号：" + orderId) : "下单成功");
+					window.location.reload();
+				}else if(data.status == "pending"){
+					pollOrderResult(token, requestId, attempt + 1);
+				}else{
+					// 明确业务失败才清空请求号，允许用户发起新一笔购买。
+					g_pendingRequestId = null;
+					g_orderSubmitting = false;
+					$("#createorder").attr("disabled", false);
+					alert("下单失败，原因为"+data.data.errMsg);
+					if(data.data.errCode == 20003){
+						window.location.href="login.html";
+					}
+				}
+			},
+			error:function(){
+				// 查单网络异常保留原 requestId，继续下一次轮询。
+				pollOrderResult(token, requestId, attempt + 1);
+			}
+		});
+	}, 800);
+}
+
+/**
+ * 使用统一请求号发起下单请求，并根据三态结果决定结束、清空或轮询查单。
+ */
+function submitCreateOrder(token, promoToken){
+	var requestId = getOrCreatePendingRequestId();
+	$.ajax({
+		type:"POST",
+		contentType:"application/x-www-form-urlencoded",
+		url:"http://"+g_host+"/order/createorder?token="+token,
+		data:{
+			"itemId":g_itemVO.id,
+			"amount":1,
+			"promoId":g_itemVO.promoId,
+			"promoToken":promoToken,
+			"requestId":requestId
+		},
+		xhrFields:{withCredentials:true},
+		success:function(data){
+			if(data.status == "success"){
+				g_pendingRequestId = null;
+				g_orderSubmitting = false;
+				var orderId = data.data && data.data.orderId ? data.data.orderId : "";
+				alert(orderId ? ("下单成功，订单号：" + orderId) : "下单成功");
+				window.location.reload();
+			}else if(data.status == "pending"){
+				// 服务端等待超时或事务待确认：保留原 requestId 并轮询查单。
+				pollOrderResult(token, requestId, 1);
+			}else{
+				g_orderSubmitting = false;
+				$("#createorder").attr("disabled", false);
+				// 限流或队列繁忙时保留原 requestId，方便稍后直接重试；其余明确失败则清空。
+				if(data.data && data.data.errCode != 30003 && data.data.errCode != 30004){
+					g_pendingRequestId = null;
+				}
+				alert("下单失败，原因为"+data.data.errMsg);
+				if(data.data && data.data.errCode == 20003){
+					window.location.href="login.html";
+				}
+			}
+		},
+		error:function(){
+			// 网络超时或断线无法确认服务端结果，保留原 requestId 转入查单确认。
+			pollOrderResult(token, requestId, 1);
+		}
+	});
+}
 
 function hasInit(){
 	var isInit = $("#isInit").val();
@@ -146,35 +262,10 @@ function initView(){
 				success:function(data){
 					if(data.status == "success"){
 						var promoToken = data.data;
-						$.ajax({
-							type:"POST",
-							contentType:"application/x-www-form-urlencoded",
-							url:"http://"+g_host+"/order/createorder?token="+token,
-							data:{
-								"itemId":g_itemVO.id,
-								"amount":1,
-								"promoId":g_itemVO.promoId,
-								"promoToken":promoToken
-							},
-							xhrFields:{withCredentials:true},
-							success:function(data){
-								if(data.status == "success"){
-									alert("下单成功");
-									window.location.reload();
-								}else{
-									alert("下单失败，原因为"+data.data.errMsg);
-									if(data.data.errCode == 20003){
-										window.location.href="login.html";
-									}
-								}
-							},
-							error:function(data){
-								alert("下单失败，原因为"+data.responseText);
-							}
-						});
-
-
+						submitCreateOrder(token, promoToken);
 					}else{
+						g_orderSubmitting = false;
+						$("#createorder").attr("disabled", false);
 						alert("获取令牌失败，原因为"+data.data.errMsg);
 								if(data.data.errCode == 20003){
 										window.location.href="login.html";
@@ -182,6 +273,8 @@ function initView(){
 					}
 				},
 				error:function(data){
+					g_orderSubmitting = false;
+					$("#createorder").attr("disabled", false);
 					alert("获取令牌失败，原因为"+data.responseText);
 				}
 			});
@@ -189,12 +282,17 @@ function initView(){
 		});
 		// ========== 压测模式：跳过验证码，直接拿令牌下单 ==========
 		$("#createorder").on("click",function(){
+			if(g_orderSubmitting){
+				return false;
+			}
 			var token = window.localStorage["token"];
 			if(token == null){
 				alert("没有登录，不能下单");
 				window.location.href="login.html";
 				return false;
 			}
+			g_orderSubmitting = true;
+			$("#createorder").attr("disabled", true);
 			// 直接调 generatetoken，verifyCode 传任意值（后端 verify-code=false 会跳过校验）
 			$.ajax({
 				type:"POST",
@@ -209,33 +307,10 @@ function initView(){
 				success:function(data){
 					if(data.status == "success"){
 						var promoToken = data.data;
-						$.ajax({
-							type:"POST",
-							contentType:"application/x-www-form-urlencoded",
-							url:"http://"+g_host+"/order/createorder?token="+token,
-							data:{
-								"itemId":g_itemVO.id,
-								"amount":1,
-								"promoId":g_itemVO.promoId,
-								"promoToken":promoToken
-							},
-							xhrFields:{withCredentials:true},
-							success:function(data){
-								if(data.status == "success"){
-									alert("下单成功");
-									window.location.reload();
-								}else{
-									alert("下单失败，原因为"+data.data.errMsg);
-									if(data.data.errCode == 20003){
-										window.location.href="login.html";
-									}
-								}
-							},
-							error:function(data){
-								alert("下单失败，原因为"+data.responseText);
-							}
-						});
+						submitCreateOrder(token, promoToken);
 					}else{
+						g_orderSubmitting = false;
+						$("#createorder").attr("disabled", false);
 						alert("获取令牌失败，原因为"+data.data.errMsg);
 						if(data.data.errCode == 20003){
 							window.location.href="login.html";
@@ -243,6 +318,8 @@ function initView(){
 					}
 				},
 				error:function(data){
+					g_orderSubmitting = false;
+					$("#createorder").attr("disabled", false);
 					alert("获取令牌失败，原因为"+data.responseText);
 				}
 			});
