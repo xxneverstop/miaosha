@@ -9,6 +9,7 @@ import com.imooc.miaoshaproject.service.ItemService;
 import com.imooc.miaoshaproject.service.OrderService;
 import com.imooc.miaoshaproject.service.PromoService;
 import com.imooc.miaoshaproject.service.model.OrderModel;
+import com.imooc.miaoshaproject.service.model.OrderTransactionResult;
 import com.imooc.miaoshaproject.service.model.UserModel;
 import com.imooc.miaoshaproject.util.CodeUtil;
 import org.apache.commons.lang3.StringUtils;
@@ -28,7 +29,9 @@ import java.util.Map;
 import java.util.concurrent.*;
 
 /**
- * Created by hzllb on 2018/11/18.
+ * 提供秒杀令牌和下单入口。
+ *
+ * 下单入口负责限流、校验和线程池泄洪，事务型 MQ 的结果由本类转换成成功、明确失败或待确认响应。
  */
 @Controller("order")
 @RequestMapping("/order")
@@ -145,7 +148,16 @@ public class OrderController extends BaseController {
     }
 
 
-    //封装下单请求
+    /**
+     * 接收下单请求并返回事务型 MQ 的最终可确认结果。
+     *
+     * @param itemId 商品编号
+     * @param amount 购买数量
+     * @param promoId 活动编号，可为空
+     * @param promoToken 秒杀令牌，可为空
+     * @return success、fail 或 pending 响应
+     * @throws BusinessException 参数校验、限流或明确失败异常
+     */
     @RequestMapping(value = "/createorder",method = {RequestMethod.POST},consumes={CONTENT_TYPE_FORMED})
     @ResponseBody
     public CommonReturnType createOrder(@RequestParam(name="itemId")Integer itemId,
@@ -195,49 +207,75 @@ public class OrderController extends BaseController {
             throw new BusinessException(EmBusinessError.STOCK_NOT_ENOUGH);
         }
 
-        //// 加入库存流水 init 状态
+        //// 直接调用示例。事务型 MQ 返回 OrderTransactionResult，不能再压缩成 boolean。
         //String stockLogId = itemService.initStockLog(itemId, amount);
-        //
-        //// 再去完成对应的下单事务型消息机制
-        //if (!mqProducer.transactionAsyncReduceStock(userModel.getId(), itemId, promoId, amount, stockLogId)) {
-        //    throw new BusinessException(EmBusinessError.UNKNOWN_ERROR, "下单失败");
-        //}
+        //OrderTransactionResult transactionResult = mqProducer.transactionAsyncReduceStock(
+        //        userModel.getId(), itemId, promoId, amount, stockLogId);
+        //return buildOrderResponse(transactionResult);
 
 
+        OrderTransactionResult transactionResult;
         // 队列泄洪（可通过 miaosha.queue-discharge=false 关闭，变为同步直调，方便压测对比）
         if (queueDischarge) {
-            // 同步调用线程池的 submit 方法
-            // 拥塞窗口为 20 的等待队列，用来队列化泄洪
+            // 同步等待线程池结果，保证 HTTP 请求仍能拿到事务型 MQ 的三态结果。
             try {
-                Future<Object> future = executorService.submit(new Callable<Object>() {
+                Future<OrderTransactionResult> future = executorService.submit(new Callable<OrderTransactionResult>() {
                     @Override
-                    public Object call() throws Exception {
-                        // 加入库存流水 init 状态
+                    public OrderTransactionResult call() {
+                        // 先创建 status=1 的库存流水，再执行订单本地事务。
                         String stockLogId = itemService.initStockLog(itemId, amount);
-                        // 再去完成对应的下单事务型消息机制
-                        if (!mqProducer.transactionAsyncReduceStock(userModel.getId(), itemId, promoId, amount, stockLogId)) {
-                            throw new BusinessException(EmBusinessError.UNKNOWN_ERROR, "下单失败");
-                        }
-                        return null;
+                        return mqProducer.transactionAsyncReduceStock(
+                                userModel.getId(), itemId, promoId, amount, stockLogId);
                     }
                 });
-                future.get();     // 同步阻塞等待结果
+                transactionResult = future.get();
             } catch (RejectedExecutionException e) {
-                // 线程池队列满了，拒绝新任务
+                // 线程池队列满了，当前请求没有进入下单事务，返回限流错误。
                 throw new BusinessException(EmBusinessError.RATELIMIT);
             } catch (InterruptedException e) {
-                throw new BusinessException(EmBusinessError.UNKNOWN_ERROR);
+                // 恢复中断标记，避免调用方丢失线程的中断信号。
+                Thread.currentThread().interrupt();
+                throw new BusinessException(EmBusinessError.UNKNOWN_ERROR, "下单任务被中断");
             } catch (ExecutionException e) {
-                throw new BusinessException(EmBusinessError.UNKNOWN_ERROR);
+                // Future 内部异常无法映射成已确认的回滚时，按未知错误处理。
+                if (e.getCause() instanceof BusinessException) {
+                    throw (BusinessException) e.getCause();
+                }
+                throw new BusinessException(EmBusinessError.UNKNOWN_ERROR, "下单任务执行失败");
             }
         } else {
-            // 同步直调模式（不经过线程池），方便压测对比延迟和吞吐
+            // 同步直调模式（不经过线程池），方便压测对比延迟和吞吐。
             String stockLogId = itemService.initStockLog(itemId, amount);
-            if (!mqProducer.transactionAsyncReduceStock(userModel.getId(), itemId, promoId, amount, stockLogId)) {
-                throw new BusinessException(EmBusinessError.UNKNOWN_ERROR, "下单失败");
-            }
+            transactionResult = mqProducer.transactionAsyncReduceStock(
+                    userModel.getId(), itemId, promoId, amount, stockLogId);
         }
 
-        return CommonReturnType.create(null);
+        return buildOrderResponse(transactionResult);
+    }
+
+    /**
+     * 将 Producer 的三态结果转换成 HTTP 响应。
+     *
+     * PENDING 只能说明当前结果尚未确认，因此保留 stockLogId 给调用方做关联；
+     * FAILED 才转换为现有的明确下单失败异常。
+     *
+     * @param result 事务型下单结果
+     * @return 下单接口响应
+     * @throws BusinessException 明确失败或结果对象无效
+     */
+    private CommonReturnType buildOrderResponse(OrderTransactionResult result) throws BusinessException {
+        if (result == null || result.getState() == null) {
+            throw new BusinessException(EmBusinessError.UNKNOWN_ERROR, "下单结果为空");
+        }
+        switch (result.getState()) {
+            case SUCCESS:
+                return CommonReturnType.create(null);
+            case FAILED:
+                throw new BusinessException(EmBusinessError.UNKNOWN_ERROR, "下单失败");
+            case PENDING:
+                return CommonReturnType.create(result, "pending");
+            default:
+                throw new BusinessException(EmBusinessError.UNKNOWN_ERROR, "下单结果未知");
+        }
     }
 }

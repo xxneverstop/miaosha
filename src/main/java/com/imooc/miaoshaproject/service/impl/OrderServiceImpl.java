@@ -12,6 +12,7 @@ import com.imooc.miaoshaproject.error.BusinessException;
 import com.imooc.miaoshaproject.error.EmBusinessError;
 import com.imooc.miaoshaproject.service.ItemService;
 import com.imooc.miaoshaproject.service.OrderService;
+import com.imooc.miaoshaproject.service.StockLogService;
 import com.imooc.miaoshaproject.service.UserService;
 import com.imooc.miaoshaproject.service.model.ItemModel;
 import com.imooc.miaoshaproject.service.model.OrderModel;
@@ -33,7 +34,10 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
 /**
- * Created by hzllb on 2018/11/18.
+ * 创建订单并协调 Redis 预扣、MySQL 本地事务和库存流水状态。
+ *
+ * 原始事务负责订单、销量和成功流水状态。事务完成回调负责在明确回滚后启动 Redis
+ * 回补，并通过独立的 StockLogService 事务提交 status=3。
  */
 @Slf4j
 @Service
@@ -58,15 +62,50 @@ public class OrderServiceImpl implements OrderService {
     private StockLogDOMapper stockLogDOMapper;
 
     @Autowired
+    private StockLogService stockLogService;
+
+    @Autowired
     private ItemStockDOMapper itemStockDOMapper;
 
     @Value("${miaosha.mq-async-sync:true}")
     private boolean mqAsyncSync;
 
 
+    /**
+     * 创建订单并在原始数据库事务中写入订单、销量和 status=2。
+     *
+     * Redis 预扣成功后注册回补回调。明确回滚时，流水状态由 afterCompletion 调用独立事务服务写为 3。
+     *
+     * @param userId 用户编号
+     * @param itemId 商品编号
+     * @param promoId 活动编号，可为空
+     * @param amount 购买数量
+     * @param stockLogId 发送半消息前创建的库存流水编号
+     * @return 创建成功的订单模型
+     * @throws BusinessException 参数校验、库存不足或订单写入业务异常
+     */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public OrderModel createOrder(Integer userId, Integer itemId, Integer promoId, Integer amount, String stockLogId) throws BusinessException {
+        // stock_log 在发送半消息前已经创建为 status=1。先注册状态回调，保证校验失败和运行时异常也能记录明确回滚。
+        if (stockLogId != null) {
+            TransactionSynchronizationManager.registerSynchronization(
+                    new TransactionSynchronizationAdapter() {
+                        @Override
+                        public void afterCompletion(int status) {
+                            if (status == TransactionSynchronization.STATUS_ROLLED_BACK) {
+                                try {
+                                    // 原始订单事务已经结束，status=3 必须通过独立事务提交。
+                                    stockLogService.markRollbackIfPending(stockLogId);
+                                } catch (Exception e) {
+                                    // 写入失败时保留 status=1，让 Broker 继续回查，不猜测最终结果。
+                                    log.error("库存流水回滚状态写入失败，stockLogId={}", stockLogId, e);
+                                }
+                            }
+                        }
+                    });
+        }
+
         //1.校验下单状态,下单的商品是否存在，用户是否合法，购买数量是否正确
         //    ItemModel itemModel = itemService.getItemById(itemId);
             ItemModel itemModel = itemService.getItemByIdInCache(itemId);
@@ -189,6 +228,11 @@ public class OrderServiceImpl implements OrderService {
     }
 
 
+    /**
+     * 生成订单号并更新订单序列。
+     *
+     * @return 订单号
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     private String generateOrderNo(){
         //订单号有16位
@@ -217,6 +261,12 @@ public class OrderServiceImpl implements OrderService {
 
         return stringBuilder.toString();
     }
+    /**
+     * 将服务层订单模型转换为数据库订单对象。
+     *
+     * @param orderModel 服务层订单模型
+     * @return 数据库订单对象，输入为空时返回 null
+     */
     private OrderDO convertFromOrderModel(OrderModel orderModel){
         if(orderModel == null){
             return null;

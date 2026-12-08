@@ -1,21 +1,35 @@
 package com.imooc.miaoshaproject.response;
 
 /**
- * Created by hzllb on 2018/11/13.
+ * 统一封装 HTTP 接口的处理状态和业务数据。
+ *
+ * status=success 表示成功，status=fail 表示明确失败，status=pending 表示事务结果待确认。
  */
 public class CommonReturnType {
-    //表明对应请求的返回处理结果 "success" 或 "fail"
+    // 表明请求处理结果，可取 success、fail 或 pending。pending 表示事务结果暂时待确认。
     private String status;
 
-    //若status=success,则data内返回前端需要的json数据
-    //若status=fail，则data内使用通用的错误码格式
+    // status=success 时 data 返回业务数据，status=fail 时 data 返回错误信息，
+    // status=pending 时 data 返回待确认事务的关联信息。
     private Object data;
 
-    //定义一个通用的创建方法
+    /**
+     * 创建 success 响应。
+     *
+     * @param result 成功响应数据
+     * @return success 状态响应
+     */
     public static CommonReturnType create(Object result){
         return CommonReturnType.create(result,"success");
     }
 
+    /**
+     * 创建指定状态的响应，pending 用于保留待确认事务的关联数据。
+     *
+     * @param result 响应数据
+     * @param status success、fail 或 pending
+     * @return 通用响应对象
+     */
     public static CommonReturnType create(Object result,String status){
         CommonReturnType type = new CommonReturnType();
         type.setStatus(status);
@@ -23,18 +37,30 @@ public class CommonReturnType {
         return type;
     }
 
+    /**
+     * @return 当前响应状态
+     */
     public String getStatus() {
         return status;
     }
 
+    /**
+     * @param status 响应状态
+     */
     public void setStatus(String status) {
         this.status = status;
     }
 
+    /**
+     * @return 响应业务数据或错误数据
+     */
     public Object getData() {
         return data;
     }
 
+    /**
+     * @param data 响应业务数据或错误数据
+     */
     public void setData(Object data) {
         this.data = data;
     }

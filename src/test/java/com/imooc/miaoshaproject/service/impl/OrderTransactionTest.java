@@ -7,6 +7,7 @@ import com.imooc.miaoshaproject.error.BusinessException;
 import com.imooc.miaoshaproject.error.EmBusinessError;
 import com.imooc.miaoshaproject.service.ItemService;
 import com.imooc.miaoshaproject.service.OrderService;
+import com.imooc.miaoshaproject.service.StockLogService;
 import com.imooc.miaoshaproject.service.UserService;
 import com.imooc.miaoshaproject.service.model.ItemModel;
 import com.imooc.miaoshaproject.service.model.UserModel;
@@ -30,18 +31,96 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.fail;
 
+/**
+ * 使用 Spring 事务代理和动态代理替身验证订单本地事务的回滚回调。
+ *
+ * 测试不连接外部数据库或 Redis，而是记录事务开始、写订单、回滚、流水状态标记和 Redis
+ * 回补事件，证明 checked exception 与 runtime exception 经过同一条完成回调路径处理。
+ */
 public class OrderTransactionTest {
 
+    /**
+     * checked exception 发生在订单写入后时，数据库事务回滚，流水先标记失败，再执行 Redis 回补。
+     */
     @Test
     public void checkedFailureAfterOrderWriteRollsBackAndCompensates() throws Exception {
         assertFailureRollsBack(new BusinessException(EmBusinessError.UNKNOWN_ERROR));
     }
 
+    /**
+     * runtime exception 发生在订单写入后时，依然触发相同的事务完成回调。
+     */
     @Test
     public void runtimeFailureAfterOrderWriteRollsBackAndCompensates() throws Exception {
         assertFailureRollsBack(new IllegalStateException("injected sales failure"));
     }
 
+    /**
+     * 早期校验失败发生在 Redis 预扣前时，仍写入 status=3，但不会执行 Redis 回补。
+     */
+    @Test
+    public void earlyValidationFailureMarksRollbackWithoutRedisCompensation() throws Exception {
+        List<String> events = new ArrayList<>();
+        OrderServiceImpl target = new OrderServiceImpl();
+        setField(target, "itemService", stub(ItemService.class, (proxy, method, args) -> {
+            if (method.getName().equals("getItemByIdInCache")) {
+                return null;
+            }
+            if (method.getName().equals("increaseStock")) {
+                throw new AssertionError("Redis compensation must not run before pre-debit");
+            }
+            throw new AssertionError("Unexpected item call: " + method.getName());
+        }));
+        setField(target, "stockLogService", stub(StockLogService.class, (proxy, method, args) -> {
+            if (method.getName().equals("markRollbackIfPending")) {
+                events.add("markRollback");
+                return true;
+            }
+            if (method.getName().equals("getById")) {
+                return null;
+            }
+            throw new AssertionError("Unexpected stock log call: " + method.getName());
+        }));
+
+        AbstractPlatformTransactionManager manager = new AbstractPlatformTransactionManager() {
+            @Override
+            protected Object doGetTransaction() {
+                return new Object();
+            }
+
+            @Override
+            protected void doBegin(Object transaction, TransactionDefinition definition) {
+                events.add("begin");
+            }
+
+            @Override
+            protected void doCommit(DefaultTransactionStatus status) {
+                events.add("commit");
+            }
+
+            @Override
+            protected void doRollback(DefaultTransactionStatus status) {
+                events.add("rollback");
+            }
+        };
+        ProxyFactory factory = new ProxyFactory(target);
+        factory.addAdvice(new TransactionInterceptor(manager, new AnnotationTransactionAttributeSource()));
+        OrderService service = (OrderService) factory.getProxy();
+
+        try {
+            service.createOrder(23, 7, null, 1, "early-stock-log");
+            fail("Expected validation failure");
+        } catch (BusinessException expected) {
+            // 校验失败仍由 rollbackFor=Exception.class 进入完成回调。
+        }
+        assertEquals(Arrays.asList("begin", "rollback", "markRollback"), events);
+    }
+
+    /**
+     * 构造订单写入后的故障，验证原始事务回滚、流水失败标记和 Redis 回补顺序。
+     *
+     * @param failure 注入的 checked exception 或 runtime exception
+     */
     private void assertFailureRollsBack(Exception failure) throws Exception {
         List<String> events = new ArrayList<>();
         ItemModel item = new ItemModel();
@@ -75,6 +154,16 @@ public class OrderTransactionTest {
                 return user;
             }
             throw new AssertionError("Unexpected user call: " + method.getName());
+        }));
+        setField(target, "stockLogService", stub(StockLogService.class, (proxy, method, args) -> {
+            if (method.getName().equals("markRollbackIfPending")) {
+                events.add("markRollback");
+                return true;
+            }
+            if (method.getName().equals("getById")) {
+                return null;
+            }
+            throw new AssertionError("Unexpected stock log call: " + method.getName());
         }));
         setField(target, "sequenceDOMapper", stub(SequenceDOMapper.class, (proxy, method, args) -> {
             if (method.getName().equals("getSequenceByName")) {
@@ -125,13 +214,19 @@ public class OrderTransactionTest {
         } catch (Exception actual) {
             assertSame(failure, actual);
         }
-        assertEquals(Arrays.asList("begin", "insert", "rollback", "restore"), events);
+        assertEquals(Arrays.asList("begin", "insert", "rollback", "markRollback", "restore"), events);
     }
 
+    /**
+     * 用 JDK 动态代理构造只实现测试所需方法的依赖替身。
+     */
     private static <T> T stub(Class<T> type, InvocationHandler handler) {
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, handler));
     }
 
+    /**
+     * 注入 OrderServiceImpl 的测试依赖，保留真实 Spring 事务拦截器。
+     */
     private static void setField(Object target, String name, Object value) throws Exception {
         Field field = OrderServiceImpl.class.getDeclaredField(name);
         field.setAccessible(true);
