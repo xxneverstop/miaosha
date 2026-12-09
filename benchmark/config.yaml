@@ -1,0 +1,47 @@
+# Miaosha 压测配置文件
+# 修改此文件后运行: python src/main.py --config config.yaml
+
+# 目标配置
+target: "http://localhost:18091"        # Nginx 统一入口或单实例地址
+# targets:                              # 多实例直连地址列表；设置后优先使用列表
+#   - "http://localhost:18091"
+#   - "http://localhost:18092"
+#   - "http://localhost:18093"
+
+# 场景配置
+scenario: "multi_user"                  # 测试场景: multi_user / single_user / repeat_request / rate_limit / oversell
+requests: 1000                          # 总请求数
+concurrency: 100                        # 并发数
+users: 100                              # 用户数
+
+# 业务参数
+item_id: 6                              # 商品 ID，按测试库实际商品修改
+promo_id: 1                             # 活动 ID（可选，null 表示无活动）
+amount: 1                               # 购买数量
+
+# 模式开关
+pre_fetch_token: true                   # true=预取令牌；false=压测中按需取令牌，登录仍在计时前
+target_rps: 0                           # 目标 RPS，0=不限速
+
+# 数据准备
+stock: 100                              # 初始化库存（用于 oversell 场景或数据重置）
+
+# 输出配置
+output_dir: "results"                   # 报告输出目录
+console_output: true                    # 是否控制台输出
+json_report: true                       # 是否生成 JSON 报告
+
+# Redis 配置
+redis:
+  host: "127.0.0.1"
+  port: 16379
+  db: 10                               # 与 spring.redis.database 保持一致
+  password: null                        # Redis 密码，建议用 REDIS_PASSWORD 环境变量注入
+
+# MySQL 配置
+mysql:
+  host: "127.0.0.1"
+  port: 13306
+  user: "root"
+  password: ""                          # 数据库密码
+  db: "miaosha"
