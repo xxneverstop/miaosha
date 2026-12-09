@@ -10,6 +10,7 @@ import com.imooc.miaoshaproject.service.ItemService;
 import com.imooc.miaoshaproject.service.OrderService;
 import com.imooc.miaoshaproject.service.PromoService;
 import com.imooc.miaoshaproject.service.StockLogService;
+import com.imooc.miaoshaproject.service.impl.OrderRateLimiter;
 import com.imooc.miaoshaproject.service.model.OrderTransactionResult;
 import com.imooc.miaoshaproject.service.model.UserModel;
 import com.imooc.miaoshaproject.util.CodeUtil;
@@ -66,6 +67,12 @@ public class OrderController extends BaseController {
 
     @Autowired
     private StockLogService stockLogService;
+
+    @Autowired
+    private OrderRateLimiter orderRateLimiter;
+
+    @Value("${miaosha.global-rate-limit-enabled:false}")
+    private boolean globalRateLimitEnabled;
 
     private ExecutorService executorService;
 
@@ -174,6 +181,11 @@ public class OrderController extends BaseController {
         }
 
         UserModel userModel = requireLoginUser("用户还未登陆，不能下单");
+
+        // 登录后才占用共享许可，且在幂等预查前限流，覆盖访问 MySQL 的重复提交。
+        if (globalRateLimitEnabled) {
+            orderRateLimiter.acquire();
+        }
 
         // 幂等预查放在令牌和售罄检查之前：即使原单抢走最后一件触发售罄，重试仍可拿回原结果。
         StockLogDO existingLog = stockLogService.getByUserAndRequestId(userModel.getId(), normalizedRequestId);

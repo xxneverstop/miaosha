@@ -59,5 +59,10 @@ miaosha:
   # 单实例下单限流速率（每秒许可数）
   rate-limit-qps: 5
 
+  # 所有实例启用同一 Redis 桶。速率和桶容量默认值仅供双实例联调。
+  global-rate-limit-enabled: false
+  global-rate-limit-rate: 6
+  global-rate-limit-capacity: 2
+
   # 下单请求入队后 HTTP 线程最多等待毫秒数，超时返回 pending
   queue-wait-timeout-ms: 500

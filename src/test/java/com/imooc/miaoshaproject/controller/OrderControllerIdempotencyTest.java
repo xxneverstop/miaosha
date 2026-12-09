@@ -7,17 +7,22 @@ import com.imooc.miaoshaproject.error.EmBusinessError;
 import com.imooc.miaoshaproject.mq.MqProducer;
 import com.imooc.miaoshaproject.response.CommonReturnType;
 import com.imooc.miaoshaproject.service.StockLogService;
+import com.imooc.miaoshaproject.service.impl.OrderRateLimiter;
 import com.imooc.miaoshaproject.service.model.OrderTransactionResult;
 import com.imooc.miaoshaproject.service.model.UserModel;
 import org.junit.Test;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.core.script.RedisScript;
 
 import javax.servlet.http.HttpServletRequest;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -32,6 +37,87 @@ import static org.junit.Assert.*;
  * 流水服务与事务消息发送，验证入口在重试、并发冲突、慢下游超时和队列满时的可观测结果。
  */
 public class OrderControllerIdempotencyTest {
+
+    /**
+     * 开关关闭和登录失败都跳过共享桶。放行后仍复用已完成的订单。
+     */
+    @Test
+    public void sharedLimitRunsAfterLoginAndKeepsOriginalOrder() throws Exception {
+        AtomicInteger scriptCalls = new AtomicInteger();
+        StockLogDO existing = stockLog("log-limit", 9, "req-limit", 1, 6, 1, 2, "ORDER-LIMIT");
+        OrderRateLimiter limiter = fakeLimiter(() -> {
+            scriptCalls.incrementAndGet();
+            return 1L;
+        });
+        OrderController anonymous = buildController(
+                null, false, null, null, newDirectExecutor(), 500L);
+        setField(anonymous, "globalRateLimitEnabled", true);
+        setField(anonymous, "orderRateLimiter", limiter);
+        assertCreateRejected(anonymous, EmBusinessError.USER_NOT_LOGIN);
+
+        OrderController loggedIn = buildController(loginUser(9), true,
+                stockLogServiceWithExisting(existing), null, newDirectExecutor(), 500L);
+        setField(loggedIn, "orderRateLimiter", limiter);
+        assertEquals("success", loggedIn.createOrder(6, 1, 1, null, "req-limit").getStatus());
+        assertEquals(0, scriptCalls.get());
+
+        setField(loggedIn, "globalRateLimitEnabled", true);
+        // 使用新桶隔离本机限流状态，确保第二次请求能验证全局桶。
+        setField(loggedIn, "orderCreateRateLimiter", RateLimiter.create(1000.0));
+        OrderTransactionResult result =
+                (OrderTransactionResult) loggedIn.createOrder(6, 1, 1, null, "req-limit").getData();
+        assertEquals("ORDER-LIMIT", result.getOrderId());
+        assertEquals(1, scriptCalls.get());
+        assertEquals("success", loggedIn.queryOrderResult("req-limit").getStatus());
+        assertEquals(1, scriptCalls.get());
+    }
+
+    /**
+     * 耗尽、超时及未知结果都在查询流水之前结束，也不会提交任务或投递 MQ。
+     */
+    @Test
+    public void refusedSharedPermitNeverReachesOrderWork() throws Exception {
+        StockLogService unexpectedLookup = stub(StockLogService.class, (proxy, method, args) -> {
+            throw new AssertionError("限流拒绝后访问了订单流水");
+        });
+        OrderController controller = buildController(
+                loginUser(9), false, unexpectedLookup, null, null, 500L);
+        setField(controller, "globalRateLimitEnabled", true);
+        setField(controller, "orderRateLimiter", fakeLimiter(() -> 0L));
+        assertCreateRejected(controller, EmBusinessError.RATELIMIT);
+
+        AtomicInteger scriptCalls = new AtomicInteger();
+        setField(controller, "orderRateLimiter", fakeLimiter(() -> {
+            scriptCalls.incrementAndGet();
+            throw new QueryTimeoutException("测试注入的脚本执行超时");
+        }));
+        setField(controller, "orderCreateRateLimiter", RateLimiter.create(1000.0));
+        assertCreateRejected(controller, EmBusinessError.QUEUE_BUSY);
+        assertEquals(1, scriptCalls.get());
+
+        setField(controller, "orderRateLimiter", fakeLimiter(() -> null));
+        setField(controller, "orderCreateRateLimiter", RateLimiter.create(1000.0));
+        assertCreateRejected(controller, EmBusinessError.QUEUE_BUSY);
+    }
+
+    private static OrderRateLimiter fakeLimiter(java.util.function.Supplier<Long> decision) {
+        StringRedisTemplate redis = new StringRedisTemplate() {
+            @Override
+            public <T> T execute(RedisScript<T> script, List<String> keys, Object... args) {
+                return script.getResultType().cast(decision.get());
+            }
+        };
+        return new OrderRateLimiter(redis, true, 6, 2);
+    }
+
+    private static void assertCreateRejected(OrderController controller, EmBusinessError error) throws Exception {
+        try {
+            controller.createOrder(6, 1, 1, null, "req-limit");
+            fail("预期下单失败");
+        } catch (BusinessException exception) {
+            assertEquals(error.getErrCode(), exception.getErrCode());
+        }
+    }
 
     /**
      * 原单成功后即使商品已置售罄标记，同 requestId 重试仍绕过售罄与 MQ 直接返回原 orderId。
