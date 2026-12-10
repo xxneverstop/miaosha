@@ -95,6 +95,7 @@ public class StockLogStatusMySqlIT {
         }
 
         assertEquals(Integer.valueOf(3), statusOf(stockLogId));
+        assertEquals(Integer.valueOf(30005), failCodeOf(stockLogId));
     }
 
     /**
@@ -106,15 +107,16 @@ public class StockLogStatusMySqlIT {
         String rolledBackLogId = createStockLog(3);
         StockLogService service = transactionalService();
 
-        assertEquals(false, service.markRollbackIfPending(committedLogId));
+        assertEquals(false, service.markRollbackIfPending(committedLogId, 30005));
         assertEquals(Integer.valueOf(2), statusOf(committedLogId));
-        assertEquals(false, service.markRollbackIfPending(rolledBackLogId));
+        assertEquals(false, service.markRollbackIfPending(rolledBackLogId, 30005));
         assertEquals(Integer.valueOf(3), statusOf(rolledBackLogId));
 
         String pendingLogId = createStockLog(1);
-        assertEquals(true, service.markRollbackIfPending(pendingLogId));
-        assertEquals(false, service.markRollbackIfPending(pendingLogId));
+        assertEquals(true, service.markRollbackIfPending(pendingLogId, 30005));
+        assertEquals(false, service.markRollbackIfPending(pendingLogId, 30001));
         assertEquals(Integer.valueOf(3), statusOf(pendingLogId));
+        assertEquals(Integer.valueOf(30005), service.getById(pendingLogId).getFailCode());
     }
 
     /**
@@ -226,6 +228,13 @@ public class StockLogStatusMySqlIT {
     }
 
     /**
+     * 从事务外读取失败码，证明它与 status=3 在独立事务中一起提交。
+     */
+    private Integer failCodeOf(String stockLogId) {
+        return jdbc.queryForObject("SELECT fail_code FROM stock_log WHERE stock_log_id = ?", Integer.class, stockLogId);
+    }
+
+    /**
      * 为事务集成测试注入真实 Mapper。
      */
     private static void setField(Object target, String name, Object value) {
@@ -250,7 +259,7 @@ public class StockLogStatusMySqlIT {
 
         @Transactional(rollbackFor = Exception.class)
         public void markAndRollback(String stockLogId) {
-            service.markRollbackIfPending(stockLogId);
+            service.markRollbackIfPending(stockLogId, 30005);
             throw new IllegalStateException("injected outer rollback");
         }
     }

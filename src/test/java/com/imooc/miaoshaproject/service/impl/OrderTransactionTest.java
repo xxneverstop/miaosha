@@ -1,6 +1,7 @@
 package com.imooc.miaoshaproject.service.impl;
 
 import com.imooc.miaoshaproject.dao.OrderDOMapper;
+import com.imooc.miaoshaproject.dao.PromoPurchaseMapper;
 import com.imooc.miaoshaproject.dao.SequenceDOMapper;
 import com.imooc.miaoshaproject.dataobject.SequenceDO;
 import com.imooc.miaoshaproject.error.BusinessException;
@@ -10,9 +11,11 @@ import com.imooc.miaoshaproject.service.OrderService;
 import com.imooc.miaoshaproject.service.StockLogService;
 import com.imooc.miaoshaproject.service.UserService;
 import com.imooc.miaoshaproject.service.model.ItemModel;
+import com.imooc.miaoshaproject.service.model.PromoModel;
 import com.imooc.miaoshaproject.service.model.UserModel;
 import org.junit.Test;
 import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
@@ -114,6 +117,60 @@ public class OrderTransactionTest {
             // 校验失败仍由 rollbackFor=Exception.class 进入完成回调。
         }
         assertEquals(Arrays.asList("begin", "rollback", "markRollback"), events);
+    }
+
+    /**
+     * 换 requestId 撞上活动资格唯一键时，事务先回滚并记录失败码，不能碰 Redis 库存。
+     */
+    @Test
+    public void duplicatePromoPurchaseFailsBeforeRedisDebit() throws Exception {
+        List<String> events = new ArrayList<>();
+        ItemModel item = new ItemModel();
+        item.setId(7);
+        PromoModel promo = new PromoModel();
+        promo.setId(1);
+        promo.setStatus(2);
+        item.setPromoModel(promo);
+        UserModel user = new UserModel();
+        user.setId(23);
+
+        OrderServiceImpl target = new OrderServiceImpl();
+        setField(target, "itemService", stub(ItemService.class, (proxy, method, args) -> {
+            if ("getItemByIdInCache".equals(method.getName())) {
+                return item;
+            }
+            throw new AssertionError("资格冲突后不能预扣或回补 Redis: " + method.getName());
+        }));
+        setField(target, "userService", stub(UserService.class, (proxy, method, args) -> user));
+        setField(target, "promoPurchaseMapper", stub(PromoPurchaseMapper.class, (proxy, method, args) -> {
+            events.add("claim");
+            throw new DuplicateKeyException("duplicate promo purchase");
+        }));
+        setField(target, "stockLogService", stub(StockLogService.class, (proxy, method, args) -> {
+            if ("markRollbackIfPending".equals(method.getName())) {
+                assertEquals(Integer.valueOf(30005), args[1]);
+                events.add("markRollback");
+                return true;
+            }
+            throw new AssertionError("Unexpected stock log call: " + method.getName());
+        }));
+        AbstractPlatformTransactionManager manager = new AbstractPlatformTransactionManager() {
+            @Override protected Object doGetTransaction() { return new Object(); }
+            @Override protected void doBegin(Object transaction, TransactionDefinition definition) { events.add("begin"); }
+            @Override protected void doCommit(DefaultTransactionStatus status) { events.add("commit"); }
+            @Override protected void doRollback(DefaultTransactionStatus status) { events.add("rollback"); }
+        };
+        ProxyFactory factory = new ProxyFactory(target);
+        factory.addAdvice(new TransactionInterceptor(manager, new AnnotationTransactionAttributeSource()));
+        OrderService service = (OrderService) factory.getProxy();
+
+        try {
+            service.createOrder(23, 7, 1, 1, "duplicate-stock-log");
+            fail("Expected duplicate purchase failure");
+        } catch (BusinessException expected) {
+            assertEquals(EmBusinessError.PROMO_ALREADY_PURCHASED.getErrCode(), expected.getErrCode());
+        }
+        assertEquals(Arrays.asList("begin", "claim", "rollback", "markRollback"), events);
     }
 
     /**

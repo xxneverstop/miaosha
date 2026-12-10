@@ -80,14 +80,17 @@ flowchart LR
   ├─ POST /order/generatetoken?token=...
   │    └─ 登录 → 可选验证码校验 → 售罄检查 → 活动时间与商品/用户检查
   │       → 大闸计数减 1 → 发放用户维度 promoToken
-  └─ POST /order/createorder?token=...
-       └─ RateLimiter → 登录 → 可选活动令牌校验 → 可选售罄检查
-          → 线程池提交并等待结果 → 初始化 stock_log → RocketMQ 事务消息
+  └─ POST /order/createorder?token=...（携带 requestId）
+       └─ RateLimiter → 登录 → 按用户与 requestId 预查原结果 → 可选活动令牌校验 → 可选售罄检查
+          → 线程池提交并限时等待 → 登记 stock_log（唯一索引兜底）→ RocketMQ 事务消息
+          → 订单事务内认领 (promo_id, user_id) 购买资格 → Redis 预扣 → 写订单
 ```
 
-当前 `RateLimiter.create(5)` 固定在代码中，表示**每实例每秒 5 个许可**。队列开启时使用 20 个工作线程、容量 100 的 `LinkedBlockingQueue` 和 `AbortPolicy`；拒绝时返回业务错误 `30003`。HTTP 线程调用 `Future.get()` 等待，因此接口会等待下单处理结果，成功响应的 `data` 为 `null`。
+单实例限流默认每秒 5 个许可，可通过 `miaosha.rate-limit-qps` 配置。队列开启时使用 20 个工作线程、容量 100 的 `LinkedBlockingQueue` 和 `AbortPolicy`；队列拒绝时返回业务错误 `30004`。HTTP 线程限时等待工作线程；订单已提交时返回含 `orderId` 的成功结果，超时或事务未确认时返回 `pending`，可用原 `requestId` 查询结果。
 
 登录 token 与秒杀 `promoToken` 是两类凭证：前者保存在 Redis 中，有效期 1 小时；后者按活动、用户、商品组合保存，有效期 30 分钟。当前秒杀令牌可重复使用，重复申请会覆盖该用户原来的令牌并再次消耗大闸计数。
+
+`requestId` 用于同一次请求的幂等：同号重试查原结果，换号是新请求。活动“一人一单”由 `promo_purchase` 的 `(promo_id, user_id)` 唯一键裁决；第二个请求进入订单事务后返回 `30005`（已购买），不预扣 Redis。令牌、限流或售罄若在事务前拒绝，仍返回各自原错误。普通订单不占活动资格；每笔活动订单数量仍允许 1–99。
 
 ### Lua 库存扣减
 
@@ -185,7 +188,11 @@ bash scripts/start-nginx.sh
 bash scripts/status.sh
 ```
 
-MySQL 会在新数据卷中依次导入 [基础 SQL](sql/miaosha.sql) 和 [消费记录表增量 SQL](sql/upgrade-001-stock-consume-log.sql)。基础 SQL 含 `DROP TABLE` 和演示数据，适用于允许重建的测试库。已有库升级前核对数据库、旧消费位点、延迟重试、半消息和死信，单独执行增量 SQL。旧 Redis 标记和 `stock_log.status=2` 无法证明某笔 MySQL 库存已经扣减，历史消息须先核查再决定是否重放。Dockerfile 的构建输入是根目录 `miaosha.jar`，每次修改 Java 代码后都需要重新打包并复制。
+MySQL 会在新数据卷中依次导入 [基础 SQL](sql/miaosha.sql)、[消费记录表增量 SQL](sql/upgrade-001-stock-consume-log.sql)、[请求幂等增量 SQL](sql/upgrade-002-stock-log-request-id.sql) 和 [活动资格增量 SQL](sql/upgrade-003-promo-purchase.sql)。基础 SQL 含 `DROP TABLE` 和演示数据，适用于允许重建的测试库。用户已确认本机 `miaosha` 库执行了 `upgrade-002`，不要重复执行；其他已有库须分别核对迁移状态，升级前还应核对旧消费位点、延迟重试、半消息和死信。旧 Redis 标记和 `stock_log.status=2` 无法证明某笔 MySQL 库存已经扣减，历史消息须先核查再决定是否重放。Dockerfile 的构建输入是根目录 `miaosha.jar`，每次修改 Java 代码后都需要重新打包并复制。
+
+**一人一单上线前必做：** 用户先只读统计目标库中同一活动、同一用户的历史成功订单；若有非演示重复订单，先确定处理口径。暂停新单并等待在途订单收敛后，在数据库客户端手动执行 [活动资格迁移](sql/upgrade-003-promo-purchase.sql)，创建 `promo_purchase`、`stock_log.fail_code` 并从历史活动订单去重回填。演示数据里的历史重复订单原样保留。当前代码依赖新表和新列，**目标库执行迁移后才能启用新版应用**。这项迁移与已执行的 `upgrade-002` 不同，不要重跑 `upgrade-002`。
+
+用户已执行本机 `miaosha` 库的 `upgrade-003`，只读核对了新表、新列及 3 组历史资格；不要重复执行。2026-12-09 的真实冒烟已验证换号返回 `30005`、订单与资格唯一、Redis/MySQL 库存各扣首单一次。Broker 消息恢复和历史流水边界见[实施记录](docs/build-logs/2026-12-09-02-秒杀一人一单.md)。当前 Broker 消息仍在容器可写层，`start-rocketmq.sh` 会阻止删除已有 Broker；重建前须迁移数据。
 
 | 服务 | 宿主机端口 | 容器端口 |
 | --- | --- | --- |
@@ -217,13 +224,13 @@ docker compose logs -f app
 # 停止这组 Compose 服务：docker compose down
 ```
 
-Windows 可在配置好 JDK 8、Maven 和 `.env` 后运行 `package.bat`。它使用 `JAVA_HOME` / `MAVEN_HOME` 或 `PATH`，生成 `target/deploy/`：包含 `miaosha.jar`、Dockerfile、Compose、`.dockerignore`、覆盖配置、`.env` 和初始化 SQL。完整目录上传至服务器后再运行 Compose；目录中的 `.env` 含部署凭证，应保存在自己的受控部署环境。
+Windows 可在配置好 JDK 8、Maven 和 `.env` 后运行 `package.bat`。它使用 `JAVA_HOME` / `MAVEN_HOME` 或 `PATH`，生成 `target/deploy/`：包含 `miaosha.jar`、Dockerfile、Compose、`.dockerignore`、覆盖配置、`.env`、基础 SQL 和 `upgrade-001`。脚本目前不复制 `upgrade-002`、`upgrade-003`；向新库部署前须把这两个文件放入部署包的 `sql/` 目录。完整目录上传至服务器后再运行 Compose；目录中的 `.env` 含部署凭证，应保存在自己的受控部署环境。
 
 Compose 与分服务脚本的数据库数据卷不同，也会争用部分容器名和宿主机端口，应选择一种方式启动 App / MySQL。
 
 ### 4. 本机 Maven 运行
 
-先准备 MySQL、Redis、RocketMQ。在全新隔离测试库中依次执行 `sql/miaosha.sql` 和 `sql/upgrade-001-stock-consume-log.sql`。本机访问分服务脚本启动的依赖时，MySQL 使用 `127.0.0.1:13306`、Redis 使用 `127.0.0.1:16379`、NameServer 使用 `127.0.0.1:19876`，Broker 通告地址还须能从本机访问。
+先准备 MySQL、Redis、RocketMQ。全新隔离测试库依次执行 `sql/miaosha.sql`、`sql/upgrade-001-stock-consume-log.sql`、`sql/upgrade-002-stock-log-request-id.sql` 和 `sql/upgrade-003-promo-purchase.sql`；用户已确认本机 `miaosha` 库执行了 `upgrade-002`，无需重跑。本机访问分服务脚本启动的依赖时，MySQL 使用 `127.0.0.1:13306`、Redis 使用 `127.0.0.1:16379`、NameServer 使用 `127.0.0.1:19876`，Broker 通告地址还须能从本机访问。
 
 先检查 `.env` 中本机使用的 `SPRING_DATASOURCE_URL`、Redis 地址及 MQ 地址；`MYSQL_HOST` / `MYSQL_PORT` 用于 Compose，不能直接视为本机数据库地址。Bash 中手动导出配置后运行：
 
@@ -272,7 +279,8 @@ POST 业务接口使用 `application/x-www-form-urlencoded`，参数名保留源
 | GET | `/item/publishpromo` | `id` 是活动 ID；初始化 Redis 库存与大闸 |
 | GET / POST | `/order/generateverifycode` | `token`；返回 JPEG 验证码图片 |
 | POST | `/order/generatetoken` | `token, itemId, promoId, verifyCode`；返回秒杀令牌 |
-| POST | `/order/createorder` | `token, itemId, amount`；活动下单再传 `promoId, promoToken` |
+| POST | `/order/createorder` | `token, itemId, amount, requestId`；活动下单再传 `promoId, promoToken` |
+| GET | `/order/result` | `token, requestId`；查询原下单请求的结果 |
 
 ¹ `/user/get` 的映射未限制 HTTP 方法，此处以 GET 展示。当前没有活动创建 API，演示活动由 SQL 导入；新增活动需自行维护 `promo` 表。
 
@@ -294,7 +302,7 @@ curl -X POST 'http://localhost:18091/order/generatetoken?token=<登录token>' \
   -d 'itemId=6&promoId=1&verifyCode=42'
 
 curl -X POST 'http://localhost:18091/order/createorder?token=<登录token>' \
-  -d 'itemId=6&amount=1&promoId=1&promoToken=<秒杀令牌>'
+  -d 'itemId=6&amount=1&promoId=1&promoToken=<秒杀令牌>&requestId=<本次购买的唯一请求号>'
 ```
 
 `verifyCode` 在 Spring 参数绑定层仍是必填项，关闭验证码时也应传入。启用验证码后，先获取图片并填写实际字符；当前 `getitem.html` 的下单按钮采用跳过验证码的演示流程，需同时切回页面中保留的验证码交互。活动下单数量范围为 1～99。
@@ -396,13 +404,14 @@ Redis 初始库存 - Redis 剩余库存
 | DB 库存同步 | 异步消费者检查更新行数并对失败请求重试。同步分支仍有行数检查和库存模式组合的边界；积压和死信仍需核查 |
 | 事务回滚 | `createOrder` 声明 `rollbackFor = Exception.class`，覆盖受检业务异常。Redis 补偿回调在本地事务明确回滚时执行 |
 | Redis 补偿 | `increaseStock` 的 INCR 与删除售罄标记分开执行；重试缺少补偿幂等记录，进程崩溃或重试也有恢复窗口。补偿失败只记录日志，尚无自动对账任务 |
-| 一人一单与请求幂等 | 尚未实现；秒杀令牌不会在下单后消费，允许同一用户重复下单；大闸限制令牌发放次数，不能限制令牌被使用的总次数 |
+| 请求幂等 | 已按 `(user_id, request_id)` 唯一索引实现。同号重试返回原订单或待确认状态；换号属于新请求。目标库须已执行 `upgrade-002` |
+| 一人一单 | 新版代码在活动订单事务内插入唯一购买资格，冲突返回 `30005`，失败码写入 `stock_log` 供同号重试和查单使用。目标库必须先执行活动资格迁移；历史重复订单不自动删除 |
 | 缓存一致性 | 没有主动失效和跨实例本地缓存广播；库存、销量、活动状态可能在 TTL 内陈旧。用户缓存读写 `user_calidate_`，过期设置却使用 `user_validate_`，实际 Key 未被设置 TTL |
 | 订单号事务 | `generateOrderNo` 是私有方法并在同类内部调用，不能把其 `REQUIRES_NEW` 注解视作已生效的独立事务 |
 | 登录与管理入口 | 密码使用 MD5 + Base64；发布活动、创建商品等接口尚无管理员鉴权；OTP 仅日志模拟。适合隔离的学习与演示环境 |
 | 构建与部署 | JDK 8 代码使用 `sun.misc.BASE64Encoder`；Compose 仅包含 App / MySQL，运行仍依赖可达的 Redis / MQ；尚未提供端到端自动化验证 |
 
-[一人一单方案](docs/backup/一人一单-方案设计.md)和[项目完善方案](docs/my-docs/Miaosha_高并发后端_简历项目完善方案.md)中的扩展设计应与已实现代码区分阅读。本轮结构整理只统一配置、脚本与文档入口，没有实现这些业务改造。
+[一人一单方案](docs/backup/一人一单-方案设计.md)和[项目完善方案](docs/my-docs/Miaosha_高并发后端_简历项目完善方案.md)含历史设计资料；以上当前行为以新版代码和迁移执行情况为准。
 
 ## 代码导航与文档
 

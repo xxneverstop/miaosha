@@ -14,10 +14,11 @@
         <result column="amount" jdbcType="INTEGER" property="amount"/>
         <result column="status" jdbcType="INTEGER" property="status"/>
         <result column="order_id" jdbcType="VARCHAR" property="orderId"/>
+        <result column="fail_code" jdbcType="INTEGER" property="failCode"/>
     </resultMap>
 
     <sql id="Full_Column_List">
-        stock_log_id, user_id, request_id, promo_id, item_id, amount, status, order_id
+        stock_log_id, user_id, request_id, promo_id, item_id, amount, status, order_id, fail_code
     </sql>
 
     <!-- 按主键读取完整流水，供 MQ 状态判定和订单号回读使用。 -->
@@ -65,12 +66,13 @@
     </update>
 
     <!--
-        只允许 status=1 进入 status=3。
+        只允许 status=1 进入 status=3，并记录本次请求已确认的失败码。
         已提交的 status=2 不能被事务回滚回调覆盖，重复回调也不会重复改写已处理状态。
     -->
     <update id="markRollbackIfPending">
         UPDATE stock_log
-        SET status = 3
+        SET status = 3,
+            fail_code = #{failCode,jdbcType=INTEGER}
         WHERE stock_log_id = #{stockLogId,jdbcType=VARCHAR}
           AND status = 1
     </update>

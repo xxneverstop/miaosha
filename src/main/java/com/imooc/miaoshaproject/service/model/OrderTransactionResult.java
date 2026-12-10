@@ -19,12 +19,18 @@ public final class OrderTransactionResult {
     private final String requestId;
     private final String stockLogId;
     private final String orderId;
+    private final Integer failCode;
 
     private OrderTransactionResult(State state, String requestId, String stockLogId, String orderId) {
+        this(state, requestId, stockLogId, orderId, null);
+    }
+
+    private OrderTransactionResult(State state, String requestId, String stockLogId, String orderId, Integer failCode) {
         this.state = state;
         this.requestId = requestId;
         this.stockLogId = stockLogId;
         this.orderId = orderId;
+        this.failCode = failCode;
     }
 
     /**
@@ -56,6 +62,13 @@ public final class OrderTransactionResult {
     }
 
     /**
+     * 创建带持久化失败码的结果，保证首次响应和按请求号查单一致。
+     */
+    public static OrderTransactionResult failed(String requestId, String stockLogId, Integer failCode) {
+        return new OrderTransactionResult(State.FAILED, requestId, stockLogId, null, failCode);
+    }
+
+    /**
      * 创建待确认结果（兼容仅提供流水编号的调用方）。
      */
     public static OrderTransactionResult pending(String stockLogId) {
@@ -83,5 +96,9 @@ public final class OrderTransactionResult {
 
     public String getOrderId() {
         return orderId;
+    }
+
+    public Integer getFailCode() {
+        return failCode;
     }
 }

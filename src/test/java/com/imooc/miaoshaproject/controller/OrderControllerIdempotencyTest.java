@@ -145,6 +145,65 @@ public class OrderControllerIdempotencyTest {
     }
 
     /**
+     * 重复购买的失败码来自原流水；同号重试和查单都返回相同的已购买错误。
+     */
+    @Test
+    public void duplicatePurchaseRetryAndQueryReturnPersistedError() throws Exception {
+        StockLogDO rolledBack = stockLog("log-duplicate", 9, "req-duplicate", 1, 6, 1, 3, null);
+        rolledBack.setFailCode(EmBusinessError.PROMO_ALREADY_PURCHASED.getErrCode());
+        AtomicInteger mqCalls = new AtomicInteger();
+        OrderController controller = buildController(loginUser(9), false,
+                stockLogServiceWithExisting(rolledBack), mqProducerCounting(mqCalls, null),
+                newDirectExecutor(), 500L);
+
+        try {
+            controller.createOrder(6, 1, 1, null, "req-duplicate");
+            fail("Expected persisted duplicate purchase failure");
+        } catch (BusinessException expected) {
+            assertEquals(EmBusinessError.PROMO_ALREADY_PURCHASED.getErrCode(), expected.getErrCode());
+        }
+        try {
+            controller.queryOrderResult("req-duplicate");
+            fail("Expected the same failure from order result query");
+        } catch (BusinessException expected) {
+            assertEquals(EmBusinessError.PROMO_ALREADY_PURCHASED.getErrCode(), expected.getErrCode());
+        }
+        assertEquals(0, mqCalls.get());
+    }
+
+    /** 首次请求收到事务 MQ 明确回滚时，应立即呈现持久化的已购买失败码。 */
+    @Test
+    public void firstDuplicatePurchaseResponseUsesFailureCode() throws Exception {
+        StockLogDO pending = stockLog("log-new-duplicate", 9, "req-new-duplicate", 1, 6, 1, 1, null);
+        StockLogService service = stub(StockLogService.class, (proxy, method, args) -> {
+            if ("getByUserAndRequestId".equals(method.getName())) {
+                return null;
+            }
+            if ("createOrFind".equals(method.getName())) {
+                return StockLogService.CreateResult.created(pending);
+            }
+            throw new AssertionError("Unexpected stock log call: " + method.getName());
+        });
+        MqProducer producer = new MqProducer() {
+            @Override
+            public OrderTransactionResult transactionAsyncReduceStock(Integer userId, Integer itemId,
+                                                                      Integer promoId, Integer amount,
+                                                                      String stockLogId, String requestId) {
+                return OrderTransactionResult.failed(requestId, stockLogId,
+                        EmBusinessError.PROMO_ALREADY_PURCHASED.getErrCode());
+            }
+        };
+        OrderController controller = buildController(loginUser(9), false, service, producer,
+                newDirectExecutor(), 500L);
+        try {
+            controller.createOrder(6, 1, 1, null, "req-new-duplicate");
+            fail("Expected duplicate purchase failure");
+        } catch (BusinessException expected) {
+            assertEquals(EmBusinessError.PROMO_ALREADY_PURCHASED.getErrCode(), expected.getErrCode());
+        }
+    }
+
+    /**
      * 同一个 requestId 若被修改商品或数量参数，入口直接拒绝，防止错单。
      */
     @Test

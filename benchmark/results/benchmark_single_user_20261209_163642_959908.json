@@ -1,0 +1,55 @@
+{
+  "meta": {
+    "timestamp": "2026-12-09T16:36:42.959908+08:00",
+    "git_commit": "7079fff",
+    "scenario": "single_user",
+    "config": {
+      "target": "http://localhost:18091",
+      "targets": [
+        "http://localhost:18091"
+      ],
+      "scenario": "single_user",
+      "requests": 3,
+      "concurrency": 1,
+      "users": 1,
+      "item_id": 6,
+      "promo_id": 1,
+      "amount": 1,
+      "pre_fetch_token": true,
+      "target_rps": 1.0,
+      "settle_timeout": 30.0,
+      "initial_stock": 35
+    }
+  },
+  "performance": {
+    "total_requests": 3,
+    "success_count": 3,
+    "fail_count": 0,
+    "rate_limited_count": 0,
+    "sold_out_count": 0,
+    "pending_count": 0,
+    "elapsed_seconds": 2.07,
+    "qps": 1.45,
+    "avg_response_time_ms": 52.88,
+    "p95_ms": 58.09,
+    "p99_ms": 58.58
+  },
+  "errors": {},
+  "consistency": {
+    "initial_stock": 35,
+    "expected_final_stock": 32,
+    "actual_redis_stock": 32,
+    "actual_mysql_stock": 32,
+    "order_count": 3,
+    "ordered_quantity": 3,
+    "sales_count": 3,
+    "stock_log_count": 3,
+    "stock_consume_log_count": 3,
+    "pending_stock_log_count": 0,
+    "oversell_count": 0,
+    "redis_stock_consistent": true,
+    "mysql_stock_consistent": true,
+    "sales_consistent": true,
+    "all_consistent": true
+  }
+}

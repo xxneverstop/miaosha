@@ -51,7 +51,9 @@ public interface StockLogStatusMapper {
      * 仅把仍处于处理中状态的流水标记为明确回滚。
      *
      * @param stockLogId 库存流水编号
+     * @param failCode 明确失败的业务码，其他回滚可为空
      * @return 实际从 status=1 更新为 status=3 的行数
      */
-    int markRollbackIfPending(@Param("stockLogId") String stockLogId);
+    int markRollbackIfPending(@Param("stockLogId") String stockLogId,
+                              @Param("failCode") Integer failCode);
 }

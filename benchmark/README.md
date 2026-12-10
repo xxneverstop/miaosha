@@ -12,7 +12,7 @@ python src/main.py --help
 
 先编辑 `config.yaml` 中的商品、活动、数据库和 Redis 参数。`item_id` 必须是测试库中已存在的商品，活动下单还要求活动正在进行。Spring Boot 不会自动加载仓库根目录的 `.env`。可用 `REDIS_PASSWORD`、`MYSQL_PASSWORD` 等环境变量覆盖本地配置。
 
-本机默认配置已按 [Windows 后端与 Docker 依赖指南](../docs/develop/本机开发运行指南-Windows后端与Docker依赖.md) 对齐：后端 `localhost:18091`，MySQL `127.0.0.1:13306`，Redis `127.0.0.1:16379` 且使用 **DB 10**。RocketMQ 由后端连接 NameServer `127.0.0.1:19876` 和 Broker 的 `10911`、`10909`，benchmark 不直接连接 MQ。已有测试库还需要应用 `sql/upgrade-001-stock-consume-log.sql` 和 `sql/upgrade-002-stock-log-request-id.sql`；压测工具只检查表结构，不自动执行迁移。本机当前已存在消费记录表，但 `stock_log` 仍缺少 upgrade-002 的字段和唯一索引；请先在数据库客户端对本地 `miaosha` 库手动执行该现成迁移文件。
+本机默认配置已按 [Windows 后端与 Docker 依赖指南](../docs/develop/本机开发运行指南-Windows后端与Docker依赖.md) 对齐：后端 `localhost:18091`，MySQL `127.0.0.1:13306`，Redis `127.0.0.1:16379` 且使用 **DB 10**。RocketMQ 由后端连接 NameServer `127.0.0.1:19876` 和 Broker 的 `10911`、`10909`，benchmark 不直接连接 MQ。用户已确认本机 `miaosha` 库执行了 `sql/upgrade-002-stock-log-request-id.sql`；不要重复执行。其他已有测试库仍须单独核对 `upgrade-001` 和 `upgrade-002` 是否已执行。压测工具只检查表结构，不自动执行迁移。
 
 在指南所述 Docker 容器和 Windows 后端启动后，另开 PowerShell，在该窗口设置**已有容器的现用密码**并执行：
 

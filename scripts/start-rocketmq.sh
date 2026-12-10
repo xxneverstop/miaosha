@@ -18,6 +18,12 @@ BROKER_PORT=10911
 ROCKETMQ_VERSION=4.9.4
 TOPIC_NAME=stock_topic
 
+# 已有 Broker 的消息存在容器可写层时，删除容器会丢失历史消息；先人工迁移数据。
+if docker container inspect "$BROKER_CONTAINER" >/dev/null 2>&1; then
+  echo "已有 ${BROKER_CONTAINER}，本脚本不会删除其消息。请先核对并迁移 Broker 数据。" >&2
+  exit 1
+fi
+
 # 服务器公网 IP（第一个参数传入，或自动检测本机 IP）
 if [ -n "$1" ]; then
   SERVER_IP="$1"
@@ -44,7 +50,7 @@ docker run -d \
   -p ${NAMESRV_PORT}:9876 \
   -e "JAVA_OPT_EXT=-Xms80m -Xmx80m -Xmn32m" \
   --restart always \
-  --memory="160m" \
+  --memory="256m" \
   apache/rocketmq:${ROCKETMQ_VERSION} \
   sh mqnamesrv
 
@@ -76,10 +82,11 @@ docker run -d \
   --network $NETWORK \
   -p ${BROKER_PORT}:10911 \
   -e "NAMESRV_ADDR=${NAMESRV_CONTAINER}:9876" \
-  -e "JAVA_OPT_EXT=-Xms128m -Xmx128m -Xmn64m -XX:MaxDirectMemorySize=64m" \
+  -e "JAVA_OPT_EXT=-Xms128m -Xmx128m -Xmn64m -XX:MaxDirectMemorySize=256m" \
   -v "${BROKER_CONF_FILE}":/home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/broker.conf:ro \
+  -v miaosha-rocketmq-store:/home/rocketmq/store \
   --restart always \
-  --memory="384m" \
+  --memory="768m" \
   apache/rocketmq:${ROCKETMQ_VERSION} \
   sh mqbroker -n ${NAMESRV_CONTAINER}:9876 \
     -c /home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/broker.conf

@@ -17,6 +17,7 @@ public enum EmBusinessError implements CommonError {
     MQ_SEND_FAIL(30002,"库存异步消息失败"),
     RATELIMIT(30003, "活动太火爆，请稍后再试"),
     QUEUE_BUSY(30004, "当前下单人数过多，请稍后再试"),
+    PROMO_ALREADY_PURCHASED(30005, "您已购买本场活动商品"),
     ;
 
     EmBusinessError(int errCode,String errMsg){

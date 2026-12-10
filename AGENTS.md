@@ -7,6 +7,7 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 - 所有新增或修改的代码都遵循 **Ponytail** 原则。优先复用现有实现和依赖，用最小且完整的改动满足需求，保留必要的校验和错误处理。
 - 秒杀链路的设计取舍和面试准备以 hmdp-plus 为对比项目，核对成功响应的含义、事务边界和故障恢复证据。 [秒杀方案对比](docs/reference/hmdp-plus-comparison.md)
 - 所有新增或修改的生产代码、测试代码、配置脚本和前端代码都遵循“中文注释规范”。
+- 后续数据库结构或数据迁移 SQL 统一放在 `sql/`，按现有 `upgrade-00x-简短主题.sql` 顺序命名；不使用 `database-migrations/`。迁移文件由用户在目标数据库客户端执行，执行前核对目标库与历史数据。
 
 ### 中文注释规范
 
@@ -82,7 +83,11 @@ bash scripts/stop-all.sh
 | 令牌校验 | `/createorder` | 开启大闸校验时，活动请求须携带合法令牌 | `promo_token_{promoId}_userid_{uid}_itemid_{iid}` |
 | 线程池有界队列 | `/createorder` | 并发度控制（20 线程 + 100 容量），满了 AbortPolicy 拒绝 | —（JVM 本地） |
 
-基础配置 `miaosha.verify-code=false`，其他开关及边界见 README。队列开启时 HTTP 线程仍通过 `Future.get()` 同步等待；秒杀令牌当前不会被消费，不代表一人一单。
+基础配置 `miaosha.verify-code=false`，其他开关及边界见 README。队列开启时 HTTP 线程通过限时 `Future.get()` 等待；秒杀令牌当前不会被消费。同一用户、同一 `requestId` 的请求幂等由 `stock_log.uk_user_request` 兜底。活动一人一单由 `promo_purchase` 唯一键约束，目标库须先执行 `upgrade-003`；普通订单不受此约束。
+
+用户已确认本机 `miaosha` 库执行了 `sql/upgrade-002-stock-log-request-id.sql`；不要对该库重复执行。此状态来自用户确认，未在本次文档更新中连接数据库复核。其他数据库须分别核对迁移状态。
+
+用户已执行本机 `miaosha` 库的 `sql/upgrade-003-promo-purchase.sql`；只读核对新表、新列和历史 3 组资格均存在，不要重复执行。2026-12-09 真实冒烟已验证换号返回 `30005`、库存同步完成，最终 Redis/MySQL 库存均为 29，销量 185。旧应用已停止；当前 Broker 消息仍在容器可写层，重建前须迁移数据。15 条无订单号的历史流水缺消费记录，实际库存效果未确认，不要批量重放。
 
 ### 库存扣减：Redis Lua 原子脚本
 

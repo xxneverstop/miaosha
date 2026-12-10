@@ -333,7 +333,7 @@ public class OrderController extends BaseController {
             return OrderTransactionResult.success(effectiveRequestId, stockLog.getStockLogId(), stockLog.getOrderId());
         }
         if (status != null && status == STOCK_LOG_STATUS_ROLLED_BACK) {
-            return OrderTransactionResult.failed(effectiveRequestId, stockLog.getStockLogId());
+            return OrderTransactionResult.failed(effectiveRequestId, stockLog.getStockLogId(), stockLog.getFailCode());
         }
         // status=1 或未定义状态一律视为待确认，不猜测已失败。
         return OrderTransactionResult.pending(effectiveRequestId, stockLog.getStockLogId());
@@ -357,6 +357,9 @@ public class OrderController extends BaseController {
             case SUCCESS:
                 return CommonReturnType.create(result);
             case FAILED:
+                if (Objects.equals(result.getFailCode(), EmBusinessError.PROMO_ALREADY_PURCHASED.getErrCode())) {
+                    throw new BusinessException(EmBusinessError.PROMO_ALREADY_PURCHASED);
+                }
                 throw new BusinessException(EmBusinessError.UNKNOWN_ERROR, "下单失败");
             case PENDING:
                 return CommonReturnType.create(result, "pending");

@@ -2,6 +2,7 @@ package com.imooc.miaoshaproject.service.impl;
 
 import com.imooc.miaoshaproject.dao.ItemStockDOMapper;
 import com.imooc.miaoshaproject.dao.OrderDOMapper;
+import com.imooc.miaoshaproject.dao.PromoPurchaseMapper;
 import com.imooc.miaoshaproject.dao.SequenceDOMapper;
 import com.imooc.miaoshaproject.dao.StockLogDOMapper;
 import com.imooc.miaoshaproject.dao.UserDOMapper;
@@ -21,6 +22,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -32,6 +34,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 创建订单并协调 Redis 预扣、MySQL 本地事务和库存流水状态。
@@ -54,6 +57,9 @@ public class OrderServiceImpl implements OrderService {
 
     @Autowired
     private OrderDOMapper orderDOMapper;
+
+    @Autowired
+    private PromoPurchaseMapper promoPurchaseMapper;
 
     @Autowired
     private RedisTemplate redisTemplate;
@@ -87,6 +93,7 @@ public class OrderServiceImpl implements OrderService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public OrderModel createOrder(Integer userId, Integer itemId, Integer promoId, Integer amount, String stockLogId) throws BusinessException {
+        final AtomicReference<Integer> failCode = new AtomicReference<>();
         // stock_log 在发送半消息前已经创建为 status=1。先注册状态回调，保证校验失败和运行时异常也能记录明确回滚。
         if (stockLogId != null) {
             TransactionSynchronizationManager.registerSynchronization(
@@ -96,7 +103,7 @@ public class OrderServiceImpl implements OrderService {
                             if (status == TransactionSynchronization.STATUS_ROLLED_BACK) {
                                 try {
                                     // 原始订单事务已经结束，status=3 必须通过独立事务提交。
-                                    stockLogService.markRollbackIfPending(stockLogId);
+                                    stockLogService.markRollbackIfPending(stockLogId, failCode.get());
                                 } catch (Exception e) {
                                     // 写入失败时保留 status=1，让 Broker 继续回查，不猜测最终结果。
                                     log.error("库存流水回滚状态写入失败，stockLogId={}", stockLogId, e);
@@ -129,6 +136,18 @@ public class OrderServiceImpl implements OrderService {
                 //（2）校验活动是否正在进行中
             }else if(itemModel.getPromoModel().getStatus().intValue() != 2) {
                 throw new BusinessException(EmBusinessError.PARAMETER_VALIDATION_ERROR,"活动信息还未开始");
+            }
+        }
+
+        if (promoId != null) {
+            // 先在订单事务内认领资格，再扣 Redis；重复购买不能触发库存预扣和回补。
+            try {
+                if (promoPurchaseMapper.insert(promoId, userId) != 1) {
+                    throw new BusinessException(EmBusinessError.UNKNOWN_ERROR, "购买资格写入失败");
+                }
+            } catch (DuplicateKeyException e) {
+                failCode.set(EmBusinessError.PROMO_ALREADY_PURCHASED.getErrCode());
+                throw new BusinessException(EmBusinessError.PROMO_ALREADY_PURCHASED);
             }
         }
 

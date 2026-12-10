@@ -87,7 +87,8 @@ public interface StockLogService {
      * 在独立事务中将仍在处理中的流水从 status=1 条件更新为 status=3。
      *
      * @param stockLogId 库存流水编号
+     * @param failCode 明确失败的业务码，其他回滚可为空
      * @return 是否实际完成了 1 到 3 的状态转换
      */
-    boolean markRollbackIfPending(String stockLogId);
+    boolean markRollbackIfPending(String stockLogId, Integer failCode);
 }

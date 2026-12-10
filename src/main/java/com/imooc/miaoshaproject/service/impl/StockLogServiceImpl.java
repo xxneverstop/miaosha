@@ -125,14 +125,15 @@ public class StockLogServiceImpl implements StockLogService {
      * 返回 false 只表示本次没有完成 1 到 3 的实际更新，调用方仍可通过查询判断最终状态。
      *
      * @param stockLogId 库存流水编号
+     * @param failCode 明确失败的业务码，其他回滚可为空
      * @return 是否实际更新了一行
      */
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
-    public boolean markRollbackIfPending(String stockLogId) {
+    public boolean markRollbackIfPending(String stockLogId, Integer failCode) {
         if (stockLogId == null || stockLogId.trim().isEmpty()) {
             return false;
         }
-        return stockLogStatusMapper.markRollbackIfPending(stockLogId.trim()) == 1;
+        return stockLogStatusMapper.markRollbackIfPending(stockLogId.trim(), failCode) == 1;
     }
 }

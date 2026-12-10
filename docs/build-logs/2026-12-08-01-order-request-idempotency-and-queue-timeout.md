@@ -170,7 +170,8 @@ mvn "-Dtest=StockLogStatusMySqlIT" -DforkCount=0 test
 ## 8. 现在的状态
 
 - **怎么用：** 前端商品页自动生成并复用 `requestId`；调用 `POST /order/createorder` 须传 `requestId`，收到 `pending` 后查 `GET /order/result?requestId=...`。
-- **还需要你做：** 在目标库执行 `sql/upgrade-002-stock-log-request-id.sql`，跑一次 `StockLogStatusMySqlIT` 与冒烟测试；按需给旧压测脚本补 `requestId`。
+- **后续验收：** 跑一次 `StockLogStatusMySqlIT` 与冒烟测试；按需给旧压测脚本补 `requestId`。
+- **2026-12-09 状态更新：** 用户确认本机 `miaosha` 库已执行 `sql/upgrade-002-stock-log-request-id.sql`，无需在该库重复执行。本记录没有连接数据库复核，也不代表其他测试库已完成迁移。
 - **产出：** [实施计划](../plans/2026-12-08-01-order-request-idempotency-and-queue-timeout.md)、本 Build Log、[完整改动](2026-12-08-01-order-request-idempotency-and-queue-timeout-changes.md)、`target/miaosha-1.0-SNAPSHOT.jar`。
 - **Git：** 代码改动已由外部提交为 `ddbee8c`；本次新增的 Build Log 与 Plan 状态更新尚未提交。
 

@@ -123,7 +123,10 @@ public class MqProducer {
             return OrderTransactionResult.success(requestId, stockLogId, orderId);
         }
         if (state == LocalTransactionState.ROLLBACK_MESSAGE) {
-            return OrderTransactionResult.failed(requestId, stockLogId);
+            // 回滚原因来自已提交的流水，不能从当前线程的异常推测。
+            StockLogDO stockLog = stockLogService == null ? null : stockLogService.getById(stockLogId);
+            return OrderTransactionResult.failed(requestId, stockLogId,
+                    stockLog == null ? null : stockLog.getFailCode());
         }
         return OrderTransactionResult.pending(requestId, stockLogId);
     }
