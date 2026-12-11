@@ -109,8 +109,10 @@ public class ItemServiceImpl implements ItemService {
         ItemModel itemModel = (ItemModel) redisTemplate.opsForValue().get("item_validate_" + id);
         if(itemModel == null){
             itemModel = this.getItemById(id);
-            redisTemplate.opsForValue().set("item_validate_" + id, itemModel);
-            redisTemplate.expire("item_validate_" + id, 10, TimeUnit.MINUTES);
+            if (itemModel != null) {
+                // 值和 TTL 一次写入，避免两条命令之间失败留下永久缓存。
+                redisTemplate.opsForValue().set("item_validate_" + id, itemModel, 10, TimeUnit.MINUTES);
+            }
         }
         return itemModel;
     }

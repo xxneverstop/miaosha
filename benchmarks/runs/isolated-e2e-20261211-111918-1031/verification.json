@@ -1,0 +1,5 @@
+{
+  "status": "failed",
+  "error": "等待应用启动超时：应用提前退出，exit=1",
+  "result_dir": "D:\\workspace\\dianshangmiaosha\\benchmarks\\runs\\isolated-e2e-20261211-111918-1031"
+}

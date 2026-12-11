@@ -1,0 +1,5 @@
+{
+  "status": "failed",
+  "error": "module 'urllib.request' has no attribute 'open'",
+  "result_dir": "D:\\workspace\\dianshangmiaosha\\benchmarks\\runs\\isolated-e2e-20261211-111751-4484"
+}

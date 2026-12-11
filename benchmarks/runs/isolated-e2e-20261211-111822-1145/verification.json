@@ -1,0 +1,5 @@
+{
+  "status": "failed",
+  "error": "注册失败：{'status': 'fail', 'data': {'errCode': 10002, 'errMsg': '未知错误'}}",
+  "result_dir": "D:\\workspace\\dianshangmiaosha\\benchmarks\\runs\\isolated-e2e-20261211-111822-1145"
+}

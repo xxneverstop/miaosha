@@ -38,6 +38,13 @@ public class ItemVO {
     //秒杀活动开始时间
     private String startDate;
 
+    // 页面用结束时间关闭到期按钮；下单仍由服务端时间裁决。
+    private String endDate;
+
+    public String getEndDate() { return endDate; }
+
+    public void setEndDate(String endDate) { this.endDate = endDate; }
+
     public Integer getPromoStatus() {
         return promoStatus;
     }

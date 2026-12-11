@@ -14,6 +14,7 @@ import com.imooc.miaoshaproject.service.model.ItemModel;
 import com.imooc.miaoshaproject.service.model.PromoModel;
 import com.imooc.miaoshaproject.service.model.UserModel;
 import org.junit.Test;
+import org.joda.time.DateTime;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.TransactionDefinition;
@@ -41,6 +42,47 @@ import static org.junit.Assert.fail;
  * 回补事件，证明 checked exception 与 runtime exception 经过同一条完成回调路径处理。
  */
 public class OrderTransactionTest {
+
+    /** 开始后旧快照仍是“未开始”，校验应进入购买资格阶段。 */
+    @Test
+    public void activeTimeOverridesStaleNotStartedStatus() throws Exception {
+        assertPromoTimeGate(DateTime.now().minusHours(1), DateTime.now().plusHours(1), 1, true);
+    }
+
+    /** 结束后旧快照仍是“进行中”，不能碰购买资格或库存。 */
+    @Test
+    public void endedTimeOverridesStaleActiveStatus() throws Exception {
+        assertPromoTimeGate(DateTime.now().minusHours(2), DateTime.now().minusHours(1), 2, false);
+    }
+
+    private void assertPromoTimeGate(DateTime start, DateTime end, int staleStatus, boolean reachesClaim) throws Exception {
+        ItemModel item = new ItemModel();
+        item.setId(7);
+        PromoModel promo = new PromoModel();
+        promo.setId(1);
+        promo.setStatus(staleStatus);
+        promo.setStartDate(start);
+        promo.setEndDate(end);
+        item.setPromoModel(promo);
+        UserModel user = new UserModel();
+        user.setId(23);
+        OrderServiceImpl target = new OrderServiceImpl();
+        setField(target, "itemService", stub(ItemService.class, (proxy, method, args) -> {
+            if ("getItemByIdInCache".equals(method.getName())) return item;
+            throw new AssertionError("时间校验前不能扣库存");
+        }));
+        setField(target, "userService", stub(UserService.class, (proxy, method, args) -> user));
+        setField(target, "promoPurchaseMapper", stub(PromoPurchaseMapper.class, (proxy, method, args) -> {
+            if (!reachesClaim) throw new AssertionError("活动结束后不能认领资格");
+            throw new DuplicateKeyException("证明已通过时间校验");
+        }));
+        try {
+            target.createOrder(23, 7, 1, 1, null);
+            fail("预期业务失败");
+        } catch (BusinessException expected) {
+            assertEquals(reachesClaim ? 30005 : 10001, expected.getErrCode());
+        }
+    }
 
     /**
      * checked exception 发生在订单写入后时，数据库事务回滚，流水先标记失败，再执行 Redis 回补。
@@ -130,6 +172,8 @@ public class OrderTransactionTest {
         PromoModel promo = new PromoModel();
         promo.setId(1);
         promo.setStatus(2);
+        promo.setStartDate(DateTime.now().minusHours(1));
+        promo.setEndDate(DateTime.now().plusHours(1));
         item.setPromoModel(promo);
         UserModel user = new UserModel();
         user.setId(23);

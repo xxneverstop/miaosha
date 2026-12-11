@@ -1,0 +1,16 @@
+{
+  "captured_at": "2026-12-11T11:17:11.541741+08:00",
+  "git_head": "b3f03bab4f2f9d94af09b406b892673e0bf594cf",
+  "java": "D:/software/jdk-8",
+  "mysql_image": "mysql:5.7",
+  "redis_image": "redis:5.0-alpine",
+  "mq": "existing local RocketMQ, unique temporary Topic",
+  "app_instances": 1,
+  "local_rate_limit_qps": 5,
+  "benchmark_requests": 200,
+  "benchmark_concurrency": 20,
+  "benchmark_ramp_up_seconds": 3,
+  "test_database": "disposable schema-only clone",
+  "shared_business_database_modified": false,
+  "result": "failed"
+}

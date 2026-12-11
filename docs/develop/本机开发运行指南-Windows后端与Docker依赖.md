@@ -407,19 +407,20 @@ var g_host = "localhost:18091";
 
 使用自己注册的账号，不假定种子 SQL 中账号的明文密码已知。
 
-### 7.2 确认活动，再预热库存
+### 7.2 核对已发布活动；新活动在开售前发布
 
 在没有在途订单和库存同步消息的空闲测试环境中，先查 MySQL 的 `promo` 表。种子数据中活动 `1` 对应商品 `6`，时间为 `2026-05-19 00:04:30` 至 `2026-12-31 00:00:00`；按本文编写日期处于活动期。将来日期变化或数据库内容改变时，以实际表中记录为准。
 
-如需调整测试活动时间，先修改测试库中的 `promo` 记录，再预热库存、读取商品；已有商品缓存可能保留旧活动状态。仅修改数据库后反复刷新页面，不一定立即更新缓存。
+如需调整测试活动时间，应在发布前修改测试库 `promo` 记录，再清理相应商品详情和校验缓存。发布后直接改库会留下旧起止时间，不能只刷新页面。
 
-在另一个 PowerShell 窗口中发布一次演示活动：
+活动 1 当前已在进行中，只核对它的发布标记、库存和大闸。新建的未来测试活动可在另一个 PowerShell 窗口发布：
 
 ```powershell
-Invoke-RestMethod 'http://localhost:18091/item/publishpromo?id=1' | ConvertTo-Json -Depth 5
+$headers = @{ 'X-Promo-Publish-Token' = $env:MIAOSHA_PROMO_PUBLISH_TOKEN }
+Invoke-RestMethod -Method Post -Uri 'http://localhost:18091/item/publishpromo?id=<未来活动ID>' -Headers $headers | ConvertTo-Json -Depth 5
 ```
 
-这里 `id=1` 是**活动 ID**。该操作将 MySQL 库存写入 Redis，并初始化大闸；交易过程中反复调用会覆盖 Redis 库存，因此首次下单前做一次即可。
+请求中的 `id` 是活动 ID。先在私有 `.env` 设置随机口令，并让后端读取；空口令会关闭入口。首次发布原子写入 Redis 库存、大闸和发布标记。重复请求不改库存；键残缺或活动已开始会拒绝，请先核对数据。
 
 ### 7.3 下单并确认结果
 
@@ -710,7 +711,7 @@ Get-NetTCPConnection -LocalPort 18091 -State Listen -ErrorAction SilentlyContinu
 4. 新开终端按第 12.5 节验证接口，需要页面时再运行 Python。
 5. 使用完毕，按第 12.6 节停止。
 
-网络、数据卷、测试表和 Topic 的创建属于首次准备。普通日常启动不重新导入 SQL，也不把发布活动当成每次启动都要做的步骤；准备测试秒杀、且没有在途交易时，再按第 7 节检查并预热活动库存。
+网络、数据卷、测试表和 Topic 的创建属于首次准备。普通日常启动不重新导入 SQL，也不重新发布活动；准备测试秒杀时按第 7 节核对已发布库存。新活动须在开售前预热。
 
 ### 12.8 本次增量更新的验证范围
 

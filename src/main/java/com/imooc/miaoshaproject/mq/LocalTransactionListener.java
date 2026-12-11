@@ -12,6 +12,7 @@ import org.apache.rocketmq.client.producer.TransactionListener;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.Charset;
@@ -37,7 +38,8 @@ public class LocalTransactionListener implements TransactionListener {
     private final StockLogService stockLogService;
 
     @Autowired
-    public LocalTransactionListener(OrderService orderService, StockLogService stockLogService) {
+    public LocalTransactionListener(@Lazy OrderService orderService, StockLogService stockLogService) {
+        // MQ Producer 启动时要先装配 Listener；订单服务在事务消息到达后才会调用，延迟解析可打断启动期循环依赖。
         this.orderService = orderService;
         this.stockLogService = stockLogService;
     }

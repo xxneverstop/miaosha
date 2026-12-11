@@ -47,7 +47,7 @@
 			</div>	
 		</div>
 		<div class="form-group">
-			<label class="control-label">库存</label>
+			<label class="control-label" id="stockLabel">库存（数据库快照）</label>
 			<div>
 				<label class="control-label" id="stock"/>
 			</div>	
@@ -347,7 +347,9 @@ function initView(){
 	function reloadDom(){
 		$("#title").text(g_itemVO.title);
 		$("#description").text(g_itemVO.description);
-		$("#stock").text(g_itemVO.stock);
+		// 活动期间缺少 Redis 库存键时不展示旧快照，也不允许购买。
+		$("#stockLabel").text(g_itemVO.promoStatus == 2 ? "活动可售库存（页面加载时）" : "库存（数据库快照）");
+		$("#stock").text(g_itemVO.stock == null ? "未就绪" : g_itemVO.stock);
 		$("#price").text(g_itemVO.price);
 		$("#imgUrl").attr("src",g_itemVO.imgUrl);
 		$("#sales").text(g_itemVO.sales);
@@ -360,20 +362,31 @@ function initView(){
 
 			if(delta <= 0){
 				//活动开始了
-				g_itemVO.promoStatus = 2;
-				reloadDom();
+				// 到开始时间重新向服务端读取 Redis 可售数和活动状态。
+				location.reload();
+				return;
 			}
 			$("#promoStartDate").text("秒杀活动将于： "+g_itemVO.startDate+" 开始售卖 倒计时："+delta+" 秒");
 			$("#promoPrice").text(g_itemVO.promoPrice);
 
 			$("#createorder").attr("disabled",true);
 		}else if(g_itemVO.promoStatus == 2){
+			var endTime = new Date(g_itemVO.endDate.replace(new RegExp("-","gm"),"/")).getTime();
+			if (Date.now() >= endTime) {
+				g_itemVO.promoStatus = 3;
+				$("#promoStartDate").text("秒杀活动已结束");
+				$("#createorder").attr("disabled",true);
+				return;
+			}
 			//秒杀活动正在进行中
 			$("#promoStartDate").text("秒杀正在进行中");
 			$("#promoPrice").text(g_itemVO.promoPrice);
 
-			$("#createorder").attr("disabled",false);
+			$("#createorder").attr("disabled",g_itemVO.stock == null || g_itemVO.stock <= 0);
 			$("#normalPriceContainer").hide();
+		}else{
+			// 没有可用秒杀活动时不发令牌；服务端仍会独立校验活动时间。
+			$("#createorder").attr("disabled",true);
 		}
 	}
 

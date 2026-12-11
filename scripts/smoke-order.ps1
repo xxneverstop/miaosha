@@ -88,7 +88,7 @@ try {
         throw '找不到 Docker Desktop 的本机 Linux Engine 上下文。请打开 Docker Desktop 并切到 Linux 容器。'
     }
 
-    $promo = Read-TestSql "SELECT CONCAT_WS('|', item_id, IF(NOW() BETWEEN start_date AND end_date, 1, 0)) FROM promo WHERE id = 1;"
+    $promo = Read-TestSql "SELECT CONCAT_WS('|', item_id, IF(NOW() >= start_date AND NOW() < end_date, 1, 0)) FROM promo WHERE id = 1;"
     if ($promo -ne '6|1') {
         throw '测试活动 1 未关联商品 6 或当前不在活动期，请按开发指南第 7.2 节准备活动。'
     }
@@ -112,8 +112,13 @@ try {
     if (-not $env:REDISCLI_AUTH) { throw 'Redis 密码不能为空。' }
 
     $cachedStock = Read-TestRedis @('GET', 'promo_item_stock_6')
-    if ($cachedStock -ne '' -and $cachedStock -ne [string]$initialStock) {
-        throw "预热前库存尚未对齐（Redis $cachedStock，MySQL $initialStock），请先等待此前订单同步并核对库存。"
+    # 正在进行的活动必须已发布；冒烟脚本绝不重新写库存。
+    if ($cachedStock -eq '' -or (Read-TestRedis @('EXISTS', 'promo_published_1')) -ne '1' -or
+            (Read-TestRedis @('EXISTS', 'promo_door_count_1')) -ne '1') {
+        throw '活动库存或发布标记缺失，请先核对测试环境；冒烟脚本不会重置库存。'
+    }
+    if ($cachedStock -ne [string]$initialStock) {
+        throw "库存尚未对齐（Redis $cachedStock，MySQL $initialStock），请先等待此前订单同步并核对库存。"
     }
 
     Write-Host '[2/7] 申请 OTP，注册并登录测试账号' -ForegroundColor Cyan
@@ -131,15 +136,14 @@ try {
     $loginToken = [string](Invoke-TestApi '/user/login' @{ telphone = $phone; password = $password })
     if ($loginToken -cnotmatch '^[a-f0-9]{32}$') { throw '登录响应缺少有效的登录凭证。' }
     $userId = Read-TestSql $userQuery
-    # 先确认后端确实使用所选 MySQL 和 Redis，随后才允许预热商品库存。
+    # 确认后端确实使用所选 MySQL 和 Redis，再继续下单。
     if ($userId -notmatch '^[1-9][0-9]*$' -or (Read-TestRedis @('EXISTS', $loginToken)) -ne '1') {
-        throw '未在目标测试库和 Redis 中找到本轮注册、登录记录，已停止预热。'
+        throw '未在目标测试库和 Redis 中找到本轮注册、登录记录，已停止下单。'
     }
 
-    Write-Host "[3/7] 预热活动 1（商品 6，库存 $initialStock）" -ForegroundColor Cyan
-    $null = Invoke-TestApi '/item/publishpromo?id=1'
+    Write-Host "[3/7] 核对活动 1 已发布（商品 6，库存 $initialStock）" -ForegroundColor Cyan
     if ((Read-TestRedis @('GET', 'promo_item_stock_6')) -ne [string]$initialStock) {
-        throw '预热后 Redis 库存与 MySQL 基线不一致。'
+        throw 'Redis 库存与 MySQL 基线不一致。'
     }
 
     Write-Host '[4/7] 获取秒杀令牌，提交一笔购买 1 件的订单' -ForegroundColor Cyan

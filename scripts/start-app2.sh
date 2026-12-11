@@ -46,6 +46,7 @@ docker run -d \
   -e SPRING_REDIS_HOST=miaosha-redis \
   -e SPRING_REDIS_PORT=6379 \
   -e "SPRING_REDIS_PASSWORD=${REDIS_PASSWORD}" \
+  -e "MIAOSHA_PROMO_PUBLISH_TOKEN=${MIAOSHA_PROMO_PUBLISH_TOKEN:-}" \
   -e MQ_NAMESERVER_ADDR=miaosha-rocketmq-namesrv:9876 \
   -e "MQ_TOPICNAME=${MQ_TOPICNAME}" \
   -v "$PROJECT_ROOT/application.yml:/home/xiong/miaosha/application.yml:ro" \

@@ -19,6 +19,7 @@ import com.imooc.miaoshaproject.service.model.ItemModel;
 import com.imooc.miaoshaproject.service.model.OrderModel;
 import com.imooc.miaoshaproject.service.model.UserModel;
 import lombok.extern.slf4j.Slf4j;
+import org.joda.time.DateTime;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -131,11 +132,16 @@ public class OrderServiceImpl implements OrderService {
         //校验活动信息
         if(promoId != null){
             //（1）校验对应活动是否存在这个适用商品
-            if(promoId.intValue() != itemModel.getPromoModel().getId()){
+            if(itemModel.getPromoModel() == null || itemModel.getPromoModel().getId() == null
+                    || !promoId.equals(itemModel.getPromoModel().getId())){
                 throw new BusinessException(EmBusinessError.PARAMETER_VALIDATION_ERROR,"活动信息不正确");
-                //（2）校验活动是否正在进行中
-            }else if(itemModel.getPromoModel().getStatus().intValue() != 2) {
-                throw new BusinessException(EmBusinessError.PARAMETER_VALIDATION_ERROR,"活动信息还未开始");
+            }
+            // 缓存中的 status 只是生成快照时的状态，下单必须按此刻的起止时间裁决。
+            DateTime now = DateTime.now();
+            if(itemModel.getPromoModel().getStartDate() == null || itemModel.getPromoModel().getEndDate() == null
+                    || itemModel.getPromoModel().getStartDate().isAfter(now)
+                    || !itemModel.getPromoModel().getEndDate().isAfter(now)) {
+                throw new BusinessException(EmBusinessError.PARAMETER_VALIDATION_ERROR,"活动未开始或已结束");
             }
         }
 

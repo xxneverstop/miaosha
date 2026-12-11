@@ -1,0 +1,15 @@
+{
+  "captured_at": "2026-12-11T11:18:43.821834+08:00",
+  "mysql": {
+    "stock": 80,
+    "sales": 0,
+    "order_count": 0,
+    "ordered_amount": 0,
+    "successful_stock_logs": 0,
+    "consume_logs": 0
+  },
+  "redis": {
+    "stock": 80,
+    "door_count": 400
+  }
+}

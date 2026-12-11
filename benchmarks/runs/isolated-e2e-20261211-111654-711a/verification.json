@@ -1,0 +1,5 @@
+{
+  "status": "failed",
+  "error": "[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'C:\\\\Users\\\\xiong\\\\AppData\\\\Local\\\\Temp\\\\e2e-bench-5m2jq2pf\\\\app.log'",
+  "result_dir": "D:\\workspace\\dianshangmiaosha\\benchmarks\\runs\\isolated-e2e-20261211-111654-711a"
+}

@@ -65,15 +65,15 @@ flowchart LR
 - Caffeine：初始容量 10、最多 100 个 Key、写入后 300 秒过期。
 - 商品详情 Redis 缓存：`item_{id}`，30 分钟过期。
 - 下单校验另用 `item_validate_{id}`，10 分钟过期；它与商品详情缓存是不同入口。
-- 缓存中的库存和活动状态是快照，页面显示值不等于实时可售库存。
+- 商品缓存仍是快照；活动状态在请求时按时间重算。活动中的详情库存单独读 Redis 可售数，页面标注加载时数值。
 
 实现见 [ItemController](src/main/java/com/imooc/miaoshaproject/controller/ItemController.java) 与 [CacheServiceImpl](src/main/java/com/imooc/miaoshaproject/service/impl/CacheServiceImpl.java)。
 
 ### 秒杀准入与下单
 
 ```text
-发布活动：GET /item/publishpromo?id={promoId}
-  └─ MySQL 库存写入 Redis，清除售罄标记，大闸初始化为库存 × 5
+发布活动：开售前 POST /item/publishpromo?id={promoId}，携带 X-Promo-Publish-Token
+  └─ 首次原子写入库存、大闸和发布标记；重复请求不改库存，残留键冲突时拒绝
 
 用户登录，取得登录 token
   ├─ GET /order/generateverifycode?token=...（启用验证码时）
@@ -276,7 +276,7 @@ POST 业务接口使用 `application/x-www-form-urlencoded`，参数名保留源
 | POST | `/item/create` | `title, description, price, stock, imgUrl` |
 | GET | `/item/list` | 商品列表 |
 | GET | `/item/get` | `id`；商品详情与活动信息 |
-| GET | `/item/publishpromo` | `id` 是活动 ID；初始化 Redis 库存与大闸 |
+| POST | `/item/publishpromo` | `id` 是活动 ID；请求头需发布口令；只允许开售前首发 |
 | GET / POST | `/order/generateverifycode` | `token`；返回 JPEG 验证码图片 |
 | POST | `/order/generatetoken` | `token, itemId, promoId, verifyCode`；返回秒杀令牌 |
 | POST | `/order/createorder` | `token, itemId, amount, requestId`；活动下单再传 `promoId, promoToken` |
@@ -287,8 +287,8 @@ POST 业务接口使用 `application/x-www-form-urlencoded`，参数名保留源
 ### 跑通一次活动下单
 
 1. 通过 `/user/getotp` 和 `/user/register` 创建测试账号，或使用自己已知密码的账号登录。OTP 只打印在日志，尚未接入短信服务。
-2. 确认演示活动 `promo.id=1`、商品 `item.id=6` 存在且正在进行。种子 SQL 的活动时间固定，必要时在测试库更新 `start_date` / `end_date`，并在预热缓存之前完成。
-3. 在没有在途订单和库存同步消息时发布活动。发布会用 MySQL 库存覆盖 Redis，不应在交易过程中反复调用。
+2. 确认演示活动 `promo.id=1`、商品 `item.id=6` 存在且已安全发布。活动时间如需调整，须在发布前完成，并使旧商品缓存失效。
+3. 新活动只在开售前发布一次。已有活动的发布标记、库存或大闸缺失时先核对历史订单和 MQ，不直接重置。
 
 ```bash
 # 以下示例使用默认 verify-code=false；把占位凭证替换为接口真实返回值
@@ -296,7 +296,9 @@ curl -X POST 'http://localhost:18091/user/login' \
   --data-urlencode 'telphone=你的测试手机号' \
   --data-urlencode 'password=你的测试密码'
 
-curl 'http://localhost:18091/item/publishpromo?id=1'
+# 仅示意全新且尚未开始的活动；先在私有环境设置 MIAOSHA_PROMO_PUBLISH_TOKEN。
+curl -X POST 'http://localhost:18091/item/publishpromo?id=<未来活动ID>' \
+  -H "X-Promo-Publish-Token: $MIAOSHA_PROMO_PUBLISH_TOKEN"
 
 curl -X POST 'http://localhost:18091/order/generatetoken?token=<登录token>' \
   -d 'itemId=6&promoId=1&verifyCode=42'
@@ -327,6 +329,7 @@ curl -X POST 'http://localhost:18091/order/createorder?token=<登录token>' \
 | --- | --- | --- |
 | `miaosha.stock-mode` | `lua` | `mysql` 条件扣库、`redis` INCR + 失败回补、`lua` 原子判扣 |
 | `miaosha.cache-mode` | `multi-level` | `/item/get` 使用 `none`、`redis-only` 或 `multi-level` |
+| `miaosha.promo-publish-token` | 空，入口关闭 | 从 `MIAOSHA_PROMO_PUBLISH_TOKEN` 读取发布口令 |
 | `miaosha.sold-out-flag` | `true` | 控制下单入口售罄检查；发令牌入口仍会查售罄标记 |
 | `miaosha.second-kill-gate` | `true` | 控制下单入口的活动令牌校验；发令牌仍会扣减大闸 |
 | `miaosha.queue-discharge` | `true` | 开启线程池排队；关闭后在请求线程中直接执行 |
@@ -371,7 +374,7 @@ curl -X POST 'http://localhost:18091/order/createorder?token=<登录token>' \
 
 复测建议按以下顺序：
 
-1. 在独立测试库记录初始库存、销量、订单数量，确认无在途消息；发布一次活动预热库存。
+1. 在独立测试库记录初始库存、销量、订单数量，确认无在途消息；核对活动已安全发布，新活动须在开售前发布。
 2. 登录并获取有效秒杀令牌，用 JSON 断言分别统计业务成功、库存不足、限流和系统失败，不能只看 HTTP 200 或总 Throughput。
 3. 先以 500 线程、Ramp-Up 10 秒、循环 1 次验证正确性，再按实验目的调整持续时间。需要更高成功吞吐时应先明确调整源码中的限流值，记录实际开关和部署参数。
 4. 等待 MQ 消费完成后，比较库存、订单购买数量和销量变化；种子库有历史订单，必须比较本轮增量。用购买数量 `SUM(amount)` 计数，订单数仅在每单数量为 1 时等价。

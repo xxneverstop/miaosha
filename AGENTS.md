@@ -135,6 +135,7 @@ return newStock
 | Key Pattern | 用途 | 设置位置 |
 |-------------|------|----------|
 | `promo_item_stock_{id}` | 缓存库存数量 | `publishPromo`（初始化）、Lua 脚本（扣减）、`increaseStock`（回补） |
+| `promo_published_{promoId}` | 活动首次发布标记，防止再次覆盖可售库存 | `publishPromo`（开售前原子初始化） |
 | `promo_item_stock_invalid_{id}` | 售罄标记 | Lua 脚本（库存归零时） |
 | `promo_door_count_{promoId}` | 大闸计数器，初始 = 库存×5 | `publishPromo`（初始化）、`generateSecondKillToken`（递减） |
 | `promo_token_{promoId}_userid_{uid}_itemid_{iid}` | 秒杀令牌（30 分钟 TTL） | `generateSecondKillToken` |

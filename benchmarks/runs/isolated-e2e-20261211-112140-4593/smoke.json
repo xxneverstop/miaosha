@@ -1,0 +1,25 @@
+{
+  "request_id": "smoke-20261211-112140-4593",
+  "response": {
+    "state": "SUCCESS",
+    "requestId": "smoke-20261211-112140-4593",
+    "stockLogId": "0dcbeba404f746c3a707c27739470c02",
+    "orderId": "2026121100000100",
+    "failCode": null
+  },
+  "snapshot": {
+    "captured_at": "2026-12-11T11:22:46.206496+08:00",
+    "mysql": {
+      "stock": 79,
+      "sales": 1,
+      "order_count": 1,
+      "ordered_amount": 1,
+      "successful_stock_logs": 1,
+      "consume_logs": 1
+    },
+    "redis": {
+      "stock": 79,
+      "door_count": 384
+    }
+  }
+}

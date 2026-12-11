@@ -1,0 +1,32 @@
+{
+  "captured_at": "2026-12-11T11:22:49.617005+08:00",
+  "label": "isolated-order",
+  "scenario": "order",
+  "base_url": "http://127.0.0.1:10769",
+  "concurrency": 20,
+  "requests_configured": 200,
+  "duration_configured_seconds": 0,
+  "ramp_up_seconds": 3.0,
+  "elapsed_seconds": 3.201,
+  "actual_http_requests": 200,
+  "logical_requests": 200,
+  "actual_request_rate": 62.471,
+  "logical_request_rate": 62.471,
+  "retry_count": 0,
+  "attempt_categories": {
+    "success": 7,
+    "ratelimit": 193
+  },
+  "logical_final_categories": {
+    "success": 7,
+    "ratelimit": 193
+  },
+  "latency_ms": {
+    "mean": 2.932,
+    "p50": 1.42,
+    "p95": 2.524,
+    "p99": 41.939,
+    "max": 72.27
+  },
+  "unique_success_tokens": 0
+}

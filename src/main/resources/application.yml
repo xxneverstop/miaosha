@@ -35,6 +35,8 @@ spring:
 # 压测对比开关
 # ============================
 miaosha:
+  # 活动发布口令；未配置时发布入口关闭。
+  promo-publish-token: ${MIAOSHA_PROMO_PUBLISH_TOKEN:}
   # 库存扣减模式: mysql | redis | lua
   stock-mode: lua
 
