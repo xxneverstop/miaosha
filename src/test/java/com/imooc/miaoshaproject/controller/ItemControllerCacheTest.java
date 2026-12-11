@@ -21,13 +21,14 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
 import static org.junit.Assert.*;
 
-/** 验证三个详情缓存模式的查无返回，以及活动库存的实时读取。 */
+/** 验证详情查无标记、活动库存实时读取与发布口令。 */
 public class ItemControllerCacheTest {
     @Test
-    public void missingItemDoesNotWriteAnyCache() throws Exception {
+    public void missingItemOnlyWritesShortMarkerInCachedModes() throws Exception {
         for (String mode : new String[]{"none", "redis-only", "multi-level"}) {
             Map<String, Object> values = new HashMap<>();
             ItemController controller = controller(mode, null, values);
@@ -37,7 +38,12 @@ public class ItemControllerCacheTest {
             } catch (BusinessException expected) {
                 assertEquals("商品不存在", expected.getErrMsg());
             }
-            assertTrue("查无商品不能写入缓存", values.isEmpty());
+            if ("none".equals(mode)) {
+                assertTrue(values.isEmpty());
+            } else {
+                assertEquals("true", values.get("item_missing_9999"));
+                assertFalse(values.containsKey("item_9999"));
+            }
         }
     }
 
@@ -63,6 +69,44 @@ public class ItemControllerCacheTest {
         ItemVO ended = (ItemVO) controller.getItem(42).getData();
         assertEquals(Integer.valueOf(0), ended.getPromoStatus());
         assertNull(ended.getPromoId());
+    }
+
+    @Test
+    public void cachedDetailsUseFreshSalesWithoutChangingItemSnapshot() throws Exception {
+        // 两种缓存模式都应覆盖响应销量，且不能改动共享的商品快照。
+        for (String mode : new String[]{"multi-level", "redis-only"}) {
+            ItemModel item = new ItemModel();
+            item.setId(42);
+            item.setSales(0);
+            item.setStock(10);
+            Map<String, Object> values = new HashMap<>();
+            ItemController controller = controller(mode, item, values);
+            AtomicInteger committedSales = new AtomicInteger(1);
+            set(controller, "itemService", Proxy.newProxyInstance(getClass().getClassLoader(),
+                    new Class[]{ItemService.class}, (proxy, method, args) ->
+                            "getSalesByItemId".equals(method.getName()) ? committedSales.get() : item));
+            assertEquals(Integer.valueOf(1), ((ItemVO) controller.getItem(42).getData()).getSales());
+            assertEquals(Integer.valueOf(0), item.getSales());
+            committedSales.set(2);
+            assertEquals(Integer.valueOf(2), ((ItemVO) controller.getItem(42).getData()).getSales());
+        }
+    }
+
+    @Test
+    public void databaseFailureDoesNotBecomeMissingMarker() throws Exception {
+        Map<String, Object> values = new HashMap<>();
+        ItemController controller = controller("multi-level", null, values);
+        set(controller, "itemService", Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class[]{ItemService.class}, (proxy, method, args) -> {
+                    throw new IllegalStateException("injected database failure");
+                }));
+        try {
+            controller.getItem(9999);
+            fail("数据库失败不能被缓存为商品不存在");
+        } catch (IllegalStateException expected) {
+            assertEquals("injected database failure", expected.getMessage());
+        }
+        assertFalse(values.containsKey("item_missing_9999"));
     }
 
     @Test
@@ -128,21 +172,40 @@ public class ItemControllerCacheTest {
 
     private ItemController controller(String mode, ItemModel item, Map<String, Object> values) throws Exception {
         ItemController controller = new ItemController();
+        Map<String, Object> localValues = new HashMap<>();
         set(controller, "cacheMode", mode);
         set(controller, "itemService", Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class[]{ItemService.class}, (proxy, method, args) -> item));
         set(controller, "cacheService", new CacheService() {
-            @Override public void setCommonCache(String key, Object value) { values.put(key, value); }
-            @Override public Object getFromCommonCache(String key) { return values.get(key); }
+            @Override public void setCommonCache(String key, Object value) { localValues.put(key, value); }
+            @Override public Object getFromCommonCache(String key) { return localValues.get(key); }
+            @Override public Object getOrLoad(String key, Function<String, Object> loader) {
+                Object cached = localValues.get(key);
+                if (cached != null) return cached;
+                Object loaded = loader.apply(key);
+                if (loaded != null) localValues.put(key, loaded);
+                return loaded;
+            }
+            @Override public Integer getOrLoadSales(String key, Function<String, Integer> loader) {
+                return loader.apply(key);
+            }
         });
         ValueOperations operations = (ValueOperations) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class[]{ValueOperations.class}, (proxy, method, args) -> {
                     if ("get".equals(method.getName())) return values.get(args[0]);
-                    if ("set".equals(method.getName())) { values.put((String) args[0], args[1]); return null; }
+                    if ("set".equals(method.getName())) {
+                        if (((String) args[0]).startsWith("item_missing_")) {
+                            assertEquals(30L, args[2]);
+                            assertEquals(TimeUnit.SECONDS, args[3]);
+                        }
+                        values.put((String) args[0], args[1]);
+                        return null;
+                    }
                     throw new AssertionError(method.getName());
                 });
         set(controller, "redisTemplate", new RedisTemplate() {
             @Override public ValueOperations opsForValue() { return operations; }
+            @Override public Boolean hasKey(Object key) { return values.containsKey(key); }
         });
         return controller;
     }

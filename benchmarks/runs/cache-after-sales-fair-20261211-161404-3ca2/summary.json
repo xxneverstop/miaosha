@@ -1,0 +1,86 @@
+{
+  "status": "passed",
+  "scenario": "sales",
+  "label": "after-sales-fair",
+  "instances": 1,
+  "mode": "multi-level",
+  "repeats": 3,
+  "item_id": 420001,
+  "promo_id": 700001,
+  "git_head": "f321968b98c7483b483226bc245e1936642a5c3f",
+  "jar_sha256": "9816f52b42d24bba7167338d7e7b8236f8ec0fe06f0cf582c066583beee68eac",
+  "records": [
+    {
+      "round": 1,
+      "scenario": "sales",
+      "request_id": "cache-sales-20261211-161404-3ca2-1",
+      "order_id": "2026121100000100",
+      "before": {
+        "status": "success",
+        "err_code": null,
+        "sales": 0,
+        "stock": 80,
+        "promo_status": 2,
+        "latency_ms": 46.188
+      },
+      "mysql_sales_before": 0,
+      "observed_sales_after_seconds": 0.639,
+      "last_observed_sales": 1,
+      "expected_sales": 1,
+      "mysql_sales": 1,
+      "redis_stock": 79,
+      "mysql_stock": 79,
+      "consume_logs": 1,
+      "read_requests": 1,
+      "mysql_item_selects_during_reads": 1
+    },
+    {
+      "round": 2,
+      "scenario": "sales",
+      "request_id": "cache-sales-20261211-161404-3ca2-2",
+      "order_id": "2026121100000200",
+      "before": {
+        "status": "success",
+        "err_code": null,
+        "sales": 1,
+        "stock": 79,
+        "promo_status": 2,
+        "latency_ms": 39.235
+      },
+      "mysql_sales_before": 1,
+      "observed_sales_after_seconds": 0.639,
+      "last_observed_sales": 2,
+      "expected_sales": 2,
+      "mysql_sales": 2,
+      "redis_stock": 78,
+      "mysql_stock": 78,
+      "consume_logs": 2,
+      "read_requests": 1,
+      "mysql_item_selects_during_reads": 1
+    },
+    {
+      "round": 3,
+      "scenario": "sales",
+      "request_id": "cache-sales-20261211-161404-3ca2-3",
+      "order_id": "2026121100000300",
+      "before": {
+        "status": "success",
+        "err_code": null,
+        "sales": 2,
+        "stock": 78,
+        "promo_status": 2,
+        "latency_ms": 24.924
+      },
+      "mysql_sales_before": 2,
+      "observed_sales_after_seconds": 0.633,
+      "last_observed_sales": 3,
+      "expected_sales": 3,
+      "mysql_sales": 3,
+      "redis_stock": 77,
+      "mysql_stock": 77,
+      "consume_logs": 3,
+      "read_requests": 1,
+      "mysql_item_selects_during_reads": 1
+    }
+  ]
+}

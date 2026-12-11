@@ -31,6 +31,9 @@ public interface ItemService {
     //商品详情浏览
     ItemModel getItemById(Integer id);
 
+    /** 详情响应读取已提交的 MySQL 销量，不读取长期缓存的商品快照。 */
+    Integer getSalesByItemId(Integer id);
+
     //库存扣减
     boolean decreaseStock(Integer itemId,Integer amount)throws BusinessException;
 

@@ -1,0 +1,4 @@
+round,status,err_code,sales,stock,promo_status,latency_ms,elapsed_seconds,error
+1,success,,1,79,2,52.567,0.594,
+2,success,,2,78,2,33.209,0.566,
+3,success,,3,77,2,40.244,0.601,

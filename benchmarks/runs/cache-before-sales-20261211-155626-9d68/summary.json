@@ -1,0 +1,80 @@
+{
+  "status": "passed",
+  "scenario": "sales",
+  "label": "before-sales",
+  "instances": 1,
+  "mode": "multi-level",
+  "repeats": 3,
+  "item_id": 420001,
+  "promo_id": 700001,
+  "git_head": "f321968b98c7483b483226bc245e1936642a5c3f",
+  "jar_sha256": "0d3656fce3f1bf868197e94f6134f5ee0eaae4d1cc73272c2f2b193972bb00d0",
+  "records": [
+    {
+      "round": 1,
+      "scenario": "sales",
+      "request_id": "cache-sales-20261211-155626-9d68-1",
+      "order_id": "2026121100000100",
+      "before": {
+        "status": "success",
+        "err_code": null,
+        "sales": 0,
+        "stock": 80,
+        "promo_status": 1,
+        "latency_ms": 72.88
+      },
+      "observed_sales_after_seconds": null,
+      "last_observed_sales": 0,
+      "expected_sales": 1,
+      "mysql_sales": 1,
+      "redis_stock": 79,
+      "mysql_stock": 79,
+      "consume_logs": 1,
+      "read_requests": 46
+    },
+    {
+      "round": 2,
+      "scenario": "sales",
+      "request_id": "cache-sales-20261211-155626-9d68-2",
+      "order_id": "2026121100000200",
+      "before": {
+        "status": "success",
+        "err_code": null,
+        "sales": 0,
+        "stock": 79,
+        "promo_status": 2,
+        "latency_ms": 139.932
+      },
+      "observed_sales_after_seconds": null,
+      "last_observed_sales": 0,
+      "expected_sales": 1,
+      "mysql_sales": 2,
+      "redis_stock": 78,
+      "mysql_stock": 78,
+      "consume_logs": 2,
+      "read_requests": 45
+    },
+    {
+      "round": 3,
+      "scenario": "sales",
+      "request_id": "cache-sales-20261211-155626-9d68-3",
+      "order_id": "2026121100000300",
+      "before": {
+        "status": "success",
+        "err_code": null,
+        "sales": 0,
+        "stock": 78,
+        "promo_status": 2,
+        "latency_ms": 97.706
+      },
+      "observed_sales_after_seconds": null,
+      "last_observed_sales": 0,
+      "expected_sales": 1,
+      "mysql_sales": 3,
+      "redis_stock": 77,
+      "mysql_stock": 77,
+      "consume_logs": 3,
+      "read_requests": 45
+    }
+  ]
+}

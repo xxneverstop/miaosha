@@ -1,0 +1,62 @@
+{
+  "status": "passed",
+  "scenario": "missing",
+  "label": "after-missing-expiry",
+  "instances": 1,
+  "mode": "multi-level",
+  "repeats": 1,
+  "item_id": 420001,
+  "promo_id": 700001,
+  "git_head": "f321968b98c7483b483226bc245e1936642a5c3f",
+  "jar_sha256": "9816f52b42d24bba7167338d7e7b8236f8ec0fe06f0cf582c066583beee68eac",
+  "records": [
+    {
+      "round": 1,
+      "scenario": "missing",
+      "mode": "multi-level",
+      "sequential": {
+        "requests": 50,
+        "statuses": {
+          "fail": 50
+        },
+        "mysql_item_selects": 1,
+        "latency_ms": {
+          "p50": 16.598,
+          "p95": 40.231,
+          "p99": 63.903
+        }
+      },
+      "parallel": {
+        "requests": 20,
+        "statuses": {
+          "fail": 20
+        },
+        "mysql_item_selects": 1,
+        "latency_ms": {
+          "p50": 87.84,
+          "p95": 134.96,
+          "p99": 138.518
+        }
+      },
+      "marker_ttl_seconds": 27
+    },
+    {
+      "scenario": "create_after_missing",
+      "item_id": 420003,
+      "marker_before": "1",
+      "marker_after": "0",
+      "created_id": 420003,
+      "result_status": "success"
+    },
+    {
+      "scenario": "marker_expiry",
+      "item_id": 499999,
+      "responses": [
+        "fail",
+        "fail"
+      ],
+      "mysql_item_selects": 2
+    }
+  ],
+  "median_sequential_mysql_selects": 1
+}

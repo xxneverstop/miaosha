@@ -22,6 +22,10 @@ import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationAdapter;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import javax.annotation.PostConstruct;
 import java.math.BigDecimal;
@@ -36,6 +40,7 @@ import java.util.stream.Collectors;
  */
 @Service
 public class ItemServiceImpl implements ItemService {
+    private static final Logger LOGGER = LoggerFactory.getLogger(ItemServiceImpl.class);
     @Autowired
     private MqProducer mqProducer;
 
@@ -137,6 +142,20 @@ public class ItemServiceImpl implements ItemService {
 
         itemStockDOMapper.insertSelective(itemStockDO);
 
+        // 事务提交后才清除查无标记；回滚时商品仍不存在，不应提前放行。
+        Integer createdItemId = itemModel.getId();
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronizationAdapter() {
+            @Override
+            public void afterCommit() {
+                try {
+                    redisTemplate.delete("item_missing_" + createdItemId);
+                } catch (RuntimeException e) {
+                    // 创建已提交，清理失败仅受 30 秒 TTL 限制，不把成功创建误报成失败。
+                    LOGGER.warn("清除新商品查无标记失败，itemId={}", createdItemId, e);
+                }
+            }
+        });
+
         //返回创建完成的对象
         return this.getItemById(itemModel.getId());
     }
@@ -171,6 +190,12 @@ public class ItemServiceImpl implements ItemService {
             itemModel.setPromoModel(promoModel);
         }
         return itemModel;
+    }
+
+    @Override
+    public Integer getSalesByItemId(Integer id) {
+        ItemDO item = itemDOMapper.selectByPrimaryKey(id);
+        return item == null ? null : item.getSales();
     }
 
     // 初始化对应的库存流水

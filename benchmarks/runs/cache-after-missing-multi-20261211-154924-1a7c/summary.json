@@ -1,0 +1,113 @@
+{
+  "status": "passed",
+  "scenario": "missing",
+  "label": "after-missing-multi",
+  "instances": 1,
+  "mode": "multi-level",
+  "repeats": 3,
+  "item_id": 420001,
+  "promo_id": 700001,
+  "git_head": "f321968b98c7483b483226bc245e1936642a5c3f",
+  "jar_sha256": "0d3656fce3f1bf868197e94f6134f5ee0eaae4d1cc73272c2f2b193972bb00d0",
+  "records": [
+    {
+      "round": 1,
+      "scenario": "missing",
+      "mode": "multi-level",
+      "sequential": {
+        "requests": 50,
+        "statuses": {
+          "fail": 50
+        },
+        "mysql_item_selects": 1,
+        "latency_ms": {
+          "p50": 27.87,
+          "p95": 45.394,
+          "p99": 59.825
+        }
+      },
+      "parallel": {
+        "requests": 20,
+        "statuses": {
+          "fail": 20
+        },
+        "mysql_item_selects": 1,
+        "latency_ms": {
+          "p50": 87.446,
+          "p95": 141.121,
+          "p99": 147.969
+        }
+      },
+      "marker_ttl_seconds": 27
+    },
+    {
+      "round": 2,
+      "scenario": "missing",
+      "mode": "multi-level",
+      "sequential": {
+        "requests": 50,
+        "statuses": {
+          "fail": 50
+        },
+        "mysql_item_selects": 1,
+        "latency_ms": {
+          "p50": 18.63,
+          "p95": 42.542,
+          "p99": 519.942
+        }
+      },
+      "parallel": {
+        "requests": 20,
+        "statuses": {
+          "fail": 20
+        },
+        "mysql_item_selects": 1,
+        "latency_ms": {
+          "p50": 89.646,
+          "p95": 139.667,
+          "p99": 144.271
+        }
+      },
+      "marker_ttl_seconds": 27
+    },
+    {
+      "round": 3,
+      "scenario": "missing",
+      "mode": "multi-level",
+      "sequential": {
+        "requests": 50,
+        "statuses": {
+          "fail": 50
+        },
+        "mysql_item_selects": 1,
+        "latency_ms": {
+          "p50": 18.215,
+          "p95": 44.218,
+          "p99": 484.544
+        }
+      },
+      "parallel": {
+        "requests": 20,
+        "statuses": {
+          "fail": 20
+        },
+        "mysql_item_selects": 1,
+        "latency_ms": {
+          "p50": 88.324,
+          "p95": 134.079,
+          "p99": 138.797
+        }
+      },
+      "marker_ttl_seconds": 27
+    },
+    {
+      "scenario": "create_after_missing",
+      "item_id": 420003,
+      "marker_before": "1",
+      "marker_after": "0",
+      "created_id": 420003,
+      "result_status": "success"
+    }
+  ],
+  "median_sequential_mysql_selects": 1
+}

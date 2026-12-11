@@ -1,0 +1,30 @@
+{
+  "status": "passed",
+  "scenario": "hot",
+  "label": "probe-hot-log",
+  "instances": 1,
+  "mode": "multi-level",
+  "repeats": 1,
+  "item_id": 420001,
+  "promo_id": 700001,
+  "git_head": "ac3da4048a76863f27721227e4e4294693fb7449",
+  "jar_sha256": "0fb0ee16926563942bed47bafe7c667930d1d14823814f268739276f2a9b38f0",
+  "records": [
+    {
+      "round": 1,
+      "scenario": "hot",
+      "instances": 1,
+      "requests": 20,
+      "statuses": {
+        "success": 20
+      },
+      "mysql_item_selects": 20,
+      "latency_ms": {
+        "p50": 219.112,
+        "p95": 229.063,
+        "p99": 230.537
+      }
+    }
+  ],
+  "median_mysql_item_selects": 20
+}

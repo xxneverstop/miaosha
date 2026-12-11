@@ -1,0 +1,17 @@
+{
+  "status": "failed",
+  "scenario": "missing",
+  "label": "after-missing-multi",
+  "instances": 1,
+  "mode": "multi-level",
+  "repeats": 3,
+  "item_id": 420001,
+  "promo_id": 700001,
+  "git_head": "f321968b98c7483b483226bc245e1936642a5c3f",
+  "jar_sha256": "0d3656fce3f1bf868197e94f6134f5ee0eaae4d1cc73272c2f2b193972bb00d0",
+  "records": [
+    {
+      "error": "命令失败：docker；ERROR 2002 (HY000): Can't connect to local MySQL server through socket '/var/run/mysqld/mysqld.sock' (2)\n"
+    }
+  ]
+}

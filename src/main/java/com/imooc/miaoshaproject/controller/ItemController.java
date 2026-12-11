@@ -32,6 +32,7 @@ import java.util.stream.Collectors;
 @RequestMapping("/item")
 @CrossOrigin(origins = {"*"},allowCredentials = "true")
 public class ItemController extends BaseController {
+    private static final long MISSING_ITEM_TTL_SECONDS = 30L;
 
     @Autowired
     private ItemService itemService;
@@ -106,29 +107,21 @@ public class ItemController extends BaseController {
                 // 仅 Redis 缓存
                 itemModel = (ItemModel) redisTemplate.opsForValue().get("item_" + id);
                 if (itemModel == null) {
-                    itemModel = itemService.getItemById(id);
-                    if (itemModel != null) {
-                        redisTemplate.opsForValue().set("item_" + id, itemModel, 30, TimeUnit.MINUTES);
-                    }
+                    itemModel = loadItemOrMarkMissing(id, "item_" + id);
                 }
                 break;
 
             case "multi-level":
             default:
                 // 多级缓存（Caffeine → Redis → MySQL）
-                itemModel = (ItemModel) cacheService.getFromCommonCache("item_" + id);
-                if (itemModel == null) {
-                    itemModel = (ItemModel) redisTemplate.opsForValue().get("item_" + id);
-                    if (itemModel == null) {
-                        itemModel = itemService.getItemById(id);
-                        if (itemModel != null) {
-                            redisTemplate.opsForValue().set("item_" + id, itemModel, 30, TimeUnit.MINUTES);
-                        }
+                // 同一 JVM 的同一商品只加载一次；其他商品不受这把按 Key 的本地互斥影响。
+                itemModel = (ItemModel) cacheService.getOrLoad("item_" + id, key -> {
+                    ItemModel loaded = (ItemModel) redisTemplate.opsForValue().get(key);
+                    if (loaded == null) {
+                        loaded = loadItemOrMarkMissing(id, key);
                     }
-                    if (itemModel != null) {
-                        cacheService.setCommonCache("item_" + id, itemModel);
-                    }
-                }
+                    return loaded;
+                });
                 break;
         }
 
@@ -141,7 +134,31 @@ public class ItemController extends BaseController {
             Object stock = redisTemplate.opsForValue().get("promo_item_stock_" + id);
             itemVO.setStock(stock == null ? null : ((Number) stock).intValue());
         }
+        if (!"none".equals(cacheMode)) {
+            // 商品资料仍可长缓存；销量按短 TTL 从已提交的 MySQL 状态加载。
+            Integer sales = cacheService.getOrLoadSales("sales_" + id,
+                    key -> itemService.getSalesByItemId(id));
+            if (sales == null) {
+                throw new BusinessException(EmBusinessError.PARAMETER_VALIDATION_ERROR, "商品不存在");
+            }
+            itemVO.setSales(sales);
+        }
         return CommonReturnType.create(itemVO);
+    }
+
+    /** 只在商品快照未命中时查短时标记；数据库异常不会被误记为“商品不存在”。 */
+    private ItemModel loadItemOrMarkMissing(Integer id, String itemKey) {
+        String missingKey = "item_missing_" + id;
+        if (Boolean.TRUE.equals(redisTemplate.hasKey(missingKey))) {
+            return null;
+        }
+        ItemModel loaded = itemService.getItemById(id);
+        if (loaded == null) {
+            redisTemplate.opsForValue().set(missingKey, "true", MISSING_ITEM_TTL_SECONDS, TimeUnit.SECONDS);
+        } else {
+            redisTemplate.opsForValue().set(itemKey, loaded, 30, TimeUnit.MINUTES);
+        }
+        return loaded;
     }
 
     //商品列表页面浏览

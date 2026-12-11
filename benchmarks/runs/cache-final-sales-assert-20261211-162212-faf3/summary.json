@@ -1,0 +1,38 @@
+{
+  "status": "passed",
+  "scenario": "sales",
+  "label": "final-sales-assert",
+  "instances": 1,
+  "mode": "multi-level",
+  "repeats": 1,
+  "item_id": 420001,
+  "promo_id": 700001,
+  "git_head": "f321968b98c7483b483226bc245e1936642a5c3f",
+  "jar_sha256": "e6a68d3e096c38f53bb807067d9e8b937d4a62dcf6750d83d93f7190926d36d0",
+  "records": [
+    {
+      "round": 1,
+      "scenario": "sales",
+      "request_id": "cache-sales-20261211-162212-faf3-1",
+      "order_id": "2026121100000100",
+      "before": {
+        "status": "success",
+        "err_code": null,
+        "sales": 0,
+        "stock": 80,
+        "promo_status": 2,
+        "latency_ms": 53.273
+      },
+      "mysql_sales_before": 0,
+      "observed_sales_after_seconds": 0.763,
+      "last_observed_sales": 1,
+      "expected_sales": 1,
+      "mysql_sales": 1,
+      "redis_stock": 79,
+      "mysql_stock": 79,
+      "consume_logs": 1,
+      "read_requests": 3,
+      "mysql_item_selects_during_reads": 1
+    }
+  ]
+}

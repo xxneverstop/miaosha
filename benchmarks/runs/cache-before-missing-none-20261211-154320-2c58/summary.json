@@ -1,0 +1,102 @@
+{
+  "status": "passed",
+  "scenario": "missing",
+  "label": "before-missing-none",
+  "instances": 1,
+  "mode": "none",
+  "repeats": 3,
+  "item_id": 420001,
+  "promo_id": 700001,
+  "git_head": "f321968b98c7483b483226bc245e1936642a5c3f",
+  "jar_sha256": "482ecedd4ecec63038e72883c66f2cd7c73014326d4c088fbc2f6fd037b1e657",
+  "records": [
+    {
+      "round": 1,
+      "scenario": "missing",
+      "mode": "none",
+      "sequential": {
+        "requests": 50,
+        "statuses": {
+          "fail": 50
+        },
+        "mysql_item_selects": 50,
+        "latency_ms": {
+          "p50": 29.041,
+          "p95": 36.848,
+          "p99": 43.299
+        }
+      },
+      "parallel": {
+        "requests": 20,
+        "statuses": {
+          "fail": 20
+        },
+        "mysql_item_selects": 20,
+        "latency_ms": {
+          "p50": 44.925,
+          "p95": 60.852,
+          "p99": 62.633
+        }
+      }
+    },
+    {
+      "round": 2,
+      "scenario": "missing",
+      "mode": "none",
+      "sequential": {
+        "requests": 50,
+        "statuses": {
+          "fail": 50
+        },
+        "mysql_item_selects": 50,
+        "latency_ms": {
+          "p50": 28.257,
+          "p95": 36.983,
+          "p99": 43.511
+        }
+      },
+      "parallel": {
+        "requests": 20,
+        "statuses": {
+          "fail": 20
+        },
+        "mysql_item_selects": 20,
+        "latency_ms": {
+          "p50": 41.762,
+          "p95": 62.364,
+          "p99": 62.682
+        }
+      }
+    },
+    {
+      "round": 3,
+      "scenario": "missing",
+      "mode": "none",
+      "sequential": {
+        "requests": 50,
+        "statuses": {
+          "fail": 50
+        },
+        "mysql_item_selects": 50,
+        "latency_ms": {
+          "p50": 29.715,
+          "p95": 34.895,
+          "p99": 47.629
+        }
+      },
+      "parallel": {
+        "requests": 20,
+        "statuses": {
+          "fail": 20
+        },
+        "mysql_item_selects": 20,
+        "latency_ms": {
+          "p50": 39.389,
+          "p95": 57.536,
+          "p99": 60.177
+        }
+      }
+    }
+  ],
+  "median_sequential_mysql_selects": 50
+}

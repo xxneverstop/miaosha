@@ -1,0 +1,60 @@
+{
+  "status": "passed",
+  "scenario": "hot",
+  "label": "after-hot-single",
+  "instances": 1,
+  "mode": "multi-level",
+  "repeats": 3,
+  "item_id": 420001,
+  "promo_id": 700001,
+  "git_head": "f321968b98c7483b483226bc245e1936642a5c3f",
+  "jar_sha256": "482ecedd4ecec63038e72883c66f2cd7c73014326d4c088fbc2f6fd037b1e657",
+  "records": [
+    {
+      "round": 1,
+      "scenario": "hot",
+      "instances": 1,
+      "requests": 20,
+      "statuses": {
+        "success": 20
+      },
+      "mysql_item_selects": 1,
+      "latency_ms": {
+        "p50": 181.065,
+        "p95": 186.656,
+        "p99": 187.786
+      }
+    },
+    {
+      "round": 2,
+      "scenario": "hot",
+      "instances": 1,
+      "requests": 20,
+      "statuses": {
+        "success": 20
+      },
+      "mysql_item_selects": 1,
+      "latency_ms": {
+        "p50": 935.119,
+        "p95": 943.965,
+        "p99": 944.119
+      }
+    },
+    {
+      "round": 3,
+      "scenario": "hot",
+      "instances": 1,
+      "requests": 20,
+      "statuses": {
+        "success": 20
+      },
+      "mysql_item_selects": 1,
+      "latency_ms": {
+        "p50": 963.944,
+        "p95": 971.075,
+        "p99": 973.911
+      }
+    }
+  ],
+  "median_mysql_item_selects": 1
+}
